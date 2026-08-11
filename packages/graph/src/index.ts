@@ -39,6 +39,57 @@ function stripMarkup(html: string): string {
     .trim();
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function readerMarkdownToHtml(markdown: string): string {
+  const title =
+    markdown.match(/^Title:\s*(.+)$/im)?.[1]?.trim() ?? "Public site";
+  const body = markdown
+    .split(/\r?\n/)
+    .map((line) => {
+      const heading = line.match(/^\s*(#{1,3})\s+(.+?)\s*#*\s*$/);
+      if (heading) {
+        const level = heading[1].length;
+        return `<h${level}>${escapeHtml(heading[2])}</h${level}>`;
+      }
+      const content = escapeHtml(line)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+        .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2">$2</a>');
+      return content.trim() ? `<p>${content}</p>` : "";
+    })
+    .filter(Boolean)
+    .join("");
+  return `<html><head><title>${escapeHtml(title)}</title></head><body>${body}</body></html>`;
+}
+
+function cloudflareDiagnostic(body: string): string {
+  const code = body.match(/\b(10\d{2}|11\d{2}|12\d{2})\b/)?.[1];
+  return code ? ` (Cloudflare diagnostic ${code})` : "";
+}
+
+async function fetchWithReaderFallback(
+  url: string,
+  fetcher: typeof fetch,
+): Promise<string | null> {
+  const readerResponse = await fetcher(`https://r.jina.ai/${url}`, {
+    headers: {
+      accept: "text/plain",
+      "user-agent": "HytraxGTM/0.1 (+public-site-intelligence)",
+    },
+    redirect: "follow",
+  });
+  if (!readerResponse.ok) return null;
+  const markdown = (await readerResponse.text()).slice(0, 5_000_000);
+  return readerMarkdownToHtml(markdown);
+}
+
 function assertPublicUrl(value: string): void {
   const parsed = new URL(value);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -233,8 +284,26 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
         redirect: "follow",
       });
       if (response.url) assertPublicUrl(response.url);
-      if (!response.ok)
+      if (!response.ok) {
+        const body = (await response.text()).slice(0, 20_000);
+        if (response.status === 530) {
+          try {
+            const fallbackHtml = await fetchWithReaderFallback(
+              state.url,
+              fetcher,
+            );
+            if (fallbackHtml) return { html: fallbackHtml };
+          } catch {
+            // Keep the direct-site diagnostic below when the public reader is unavailable.
+          }
+          throw new Error(
+            `The site returned Cloudflare HTTP 530${cloudflareDiagnostic(body)}. ` +
+              "Cloudflare could not resolve its origin from the Worker. " +
+              "Check the target site's DNS/Cloudflare setup, or upload an HTML export instead.",
+          );
+        }
         throw new Error(`Site returned HTTP ${response.status}`);
+      }
       const contentType = response.headers.get("content-type") ?? "";
       if (
         !contentType.includes("text/html") &&

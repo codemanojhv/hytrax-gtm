@@ -6,7 +6,7 @@ The current slice proves the complete reviewable workflow while keeping provider
 credentials and durable tenant storage out of the local request:
 
 1. The web app sends a public HTTP(S) URL or an HTML export to the API Worker.
-2. The API invokes a LangGraphJS site-intelligence graph. The graph blocks obvious private/link-local targets, bounds HTML, extracts structural signals, and creates a source evidence record.
+2. The API invokes a LangGraphJS site-intelligence graph. The graph blocks obvious private/link-local targets, bounds HTML, extracts structural signals, and creates a source evidence record. If a target returns Cloudflare HTTP 530, it retries through the public reader path before returning a diagnostic that points to DNS or an HTML upload.
 3. The research graph scores supplied candidate sites against explicit ICP signals and carries public social/contact links and their evidence forward.
 4. The outreach graph creates a custom email and follow-up drafts, then runs the baseline policy decision. A draft is never a send command.
 5. The reply triage function classifies opt-outs, out-of-office replies, questions, and positive replies. An opt-out produces a suppression recommendation and no suggested reply.

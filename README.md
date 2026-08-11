@@ -12,7 +12,7 @@ The product is designed for Cloudflare Workers, Hyperdrive/PostgreSQL, LangGraph
 
 - Next.js web application with website URL and bounded HTML-upload flows.
 - Hono Cloudflare Worker API with `/health`, `/v1/intelligence`, `/v1/research/prospects`, and reviewable outreach endpoints.
-- LangGraphJS graphs that fetch a public page, score candidate sites against ICP signals, and preserve title, description, headings, links, social profiles, and public contact-link evidence.
+- LangGraphJS graphs that fetch a public page, fall back to the public reader on Cloudflare origin-DNS failures, score candidate sites against ICP signals, and preserve title, description, headings, links, social profiles, and public contact-link evidence.
 - Shared Zod contracts and a baseline outreach policy engine.
 - PostgreSQL/pgvector foundation migration for the production tenancy model.
 - Python research service with a pinned Agent Reach upstream commit, public-reader adapter, redirect-safe SSRF checks, and local doctor/read commands.
