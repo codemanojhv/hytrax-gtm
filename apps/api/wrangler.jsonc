@@ -4,6 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-08-10",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://hytrax-gtm-web-dev.pages.dev,http://localhost:3000,http://127.0.0.1:3000",
+  },
   "observability": {
     "enabled": true,
   },

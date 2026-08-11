@@ -80,11 +80,11 @@ uv run --project services/research --locked pytest services/research/tests -q
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-browser-direct.ps1
 ```
 
-The API Worker is deployed at <https://hytrax-gtm-api-dev.manojhv13.workers.dev>. The Next.js/OpenNext build is intentionally deployed from Linux CI: OpenNext currently packages native `sharp` modules unreliably on Windows. Configure the `production` GitHub environment with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NEXT_PUBLIC_API_URL`, and `ALLOWED_ORIGIN`, then run the manually gated `.github/workflows/deploy-cloudflare.yml` workflow.
+The API Worker is deployed at <https://hytrax-gtm-api-dev.manojhv13.workers.dev> and the current static web deployment is live at <https://hytrax-gtm-web-dev.pages.dev>. The web UI is currently a static Next export on Cloudflare Pages, which is enough for this client-side slice. OpenNext remains configured for a future SSR upgrade, but its native `sharp` bundling is unreliable on Windows. Configure the `production` GitHub environment with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NEXT_PUBLIC_API_URL`, and `ALLOWED_ORIGIN`, then run the manually gated `.github/workflows/deploy-cloudflare.yml` workflow.
 
 ## Production direction
 
-- `apps/web`: Next.js/OpenNext on Cloudflare Workers.
+- `apps/web`: Next.js static export on Cloudflare Pages today; OpenNext Workers configuration retained for the SSR upgrade.
 - `apps/api`: Hono Worker, OpenAPI, auth, webhooks, policy gates.
 - `packages/graph`: LangGraphJS reasoning graphs and Postgres checkpoints.
 - `services/research`: Crawl4AI and Agent Reach in an isolated Cloudflare Container.

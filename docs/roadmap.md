@@ -6,7 +6,7 @@ the next outbound capability until the previous gate is observable and tested.
 
 ## Phase 0 — current foundation
 
-- Next.js/OpenNext web Worker and Hono API Worker.
+- Next.js web UI on Cloudflare Pages and Hono API Worker.
 - LangGraphJS site and candidate-research graphs.
 - Bounded URL/HTML intake with SSRF checks and evidence records.
 - Agent Reach 1.5.0 pinned to an upstream commit in the isolated Python service.
@@ -66,7 +66,7 @@ state transition; an opt-out cannot reach a send node.
 - Add OpenTelemetry traces, structured audit events, Sentry/error budgets, provider latency/error dashboards, and per-tenant quotas.
 - Run load tests for queue backpressure, Workflow retries, Postgres connection limits, and R2 upload limits.
 - Complete DPA/subprocessor inventory, regional retention/deletion jobs, export/delete APIs, consent records, and an incident-response drill.
-- Deploy the frontend from Linux CI; keep production Cloudflare resources in reviewed IaC and use manual environment approvals.
+- Upgrade the web deployment from the current static Pages export to the OpenNext Workers path when SSR/server actions are introduced; keep production Cloudflare resources in reviewed IaC and use manual environment approvals.
 
 Launch gate: recovery objectives, security review, legal review, provider terms,
 and the full end-to-end test matrix are signed off. Until then, the product is a

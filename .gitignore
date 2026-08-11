@@ -1,6 +1,7 @@
 node_modules/
 .next/
 .open-next/
+apps/web/out/
 dist/
 coverage/
 .wrangler/

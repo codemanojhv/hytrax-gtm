@@ -21,7 +21,7 @@ The synchronous graph becomes a Workflow-backed run. Graph checkpoints move to P
 
 | Component           | Local runtime                    | Cloud runtime                              | Responsibility                                               |
 | ------------------- | -------------------------------- | ------------------------------------------ | ------------------------------------------------------------ |
-| `apps/web`          | Next dev server on `3000`        | Next/OpenNext Worker                       | URL/upload intake, review UI, draft review                   |
+| `apps/web`          | Next dev server on `3000`        | Cloudflare Pages static export             | URL/upload intake, review UI, draft review                   |
 | `apps/api`          | Wrangler local Worker on `8787`  | `hytrax-gtm-api-dev` Worker                | typed API, CORS, policy boundary, Workflow enqueue           |
 | `packages/graph`    | Node/Vitest                      | Worker bundle                              | LangGraph site/research graphs and deterministic draft seams |
 | `services/research` | isolated Python `uv` environment | future non-root container                  | Agent Reach adapter and session-bound local runner boundary  |

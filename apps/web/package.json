@@ -5,9 +5,12 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
+    "build:static": "node ../../scripts/build-static.mjs",
     "build:cloudflare": "opennextjs-cloudflare build",
     "preview": "opennextjs-cloudflare build && wrangler dev",
+    "preview:static": "wrangler pages dev out",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "deploy:pages": "node ../../scripts/build-static.mjs && wrangler pages deploy out --project-name=hytrax-gtm-web-dev --branch=main",
     "start": "next start --port 3000",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "next lint",

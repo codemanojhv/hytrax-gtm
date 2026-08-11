@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   // independent of native Sharp; Cloudflare Images will be added before
   // image optimization is enabled in production.
   images: { unoptimized: true },
+  ...(process.env.NEXT_STATIC_EXPORT === "1"
+    ? { output: "export", trailingSlash: true }
+    : {}),
 };
 
 export default nextConfig;

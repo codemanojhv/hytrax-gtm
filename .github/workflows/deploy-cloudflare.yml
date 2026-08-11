@@ -9,7 +9,7 @@ on:
         default: true
         type: boolean
       deploy_web:
-        description: Build and deploy the Next.js/OpenNext web Worker
+        description: Build and deploy the static Next.js Pages site
         required: true
         default: true
         type: boolean
@@ -46,8 +46,11 @@ jobs:
       - name: Deploy API Worker
         if: ${{ inputs.deploy_api }}
         run: pnpm exec wrangler deploy --config apps/api/wrangler.jsonc --var "ALLOWED_ORIGIN:$ALLOWED_ORIGIN"
-      - name: Deploy web Worker
+      - name: Build static web
         if: ${{ inputs.deploy_web }}
-        run: pnpm --filter @hytrax/web run deploy
+        run: pnpm --filter @hytrax/web run build:static
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      - name: Deploy web Pages project
+        if: ${{ inputs.deploy_web }}
+        run: pnpm exec wrangler pages deploy apps/web/out --project-name=hytrax-gtm-web-dev --branch=main --commit-message="${GITHUB_SHA}"
