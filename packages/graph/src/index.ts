@@ -1,0 +1,293 @@
+import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
+import type {
+  ContactPoint,
+  EvidenceRef,
+  SiteIntelligence,
+} from "@hytrax/contracts";
+
+type SiteGraphState = {
+  runId: string;
+  url: string;
+  html?: string;
+  result?: SiteIntelligence;
+};
+
+const SiteState = Annotation.Root({
+  runId: Annotation<string>(),
+  url: Annotation<string>(),
+  html: Annotation<string | undefined>(),
+  result: Annotation<SiteIntelligence | undefined>(),
+});
+
+function makeId(prefix: string, value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${prefix}-${(hash >>> 0).toString(16)}`;
+}
+
+function stripMarkup(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function assertPublicUrl(value: string): void {
+  const parsed = new URL(value);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only public HTTP(S) URLs can be fetched");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("URLs with embedded credentials are not allowed");
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/[\[\]]/g, "");
+  const blockedNames = new Set([
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata",
+  ]);
+  if (
+    blockedNames.has(hostname) ||
+    hostname.endsWith(".localhost") ||
+    hostname === "::1" ||
+    hostname.startsWith("127.") ||
+    hostname.startsWith("10.") ||
+    hostname.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname) ||
+    hostname === "0.0.0.0" ||
+    hostname.startsWith("169.254.") ||
+    hostname.startsWith("fc") ||
+    hostname.startsWith("fd") ||
+    hostname.startsWith("fe80:")
+  ) {
+    throw new Error("Private or link-local targets are not allowed");
+  }
+}
+
+function readMeta(html: string, name: string): string | null {
+  const pattern = new RegExp(
+    `<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']+)["'][^>]*>`,
+    "i",
+  );
+  const reversePattern = new RegExp(
+    `<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["']${name}["'][^>]*>`,
+    "i",
+  );
+  return html.match(pattern)?.[1] ?? html.match(reversePattern)?.[1] ?? null;
+}
+
+function extractLinks(html: string, baseUrl: string): string[] {
+  const values = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>/gi)].map(
+    (match) => match[1],
+  );
+  const links = new Set<string>();
+  for (const value of values) {
+    try {
+      const absolute = new URL(value, baseUrl);
+      if (absolute.protocol === "http:" || absolute.protocol === "https:")
+        links.add(absolute.toString());
+    } catch {
+      // Ignore malformed links; the source page is untrusted input.
+    }
+  }
+  return [...links].slice(0, 100);
+}
+
+function extractHeadings(html: string): string[] {
+  return [...html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
+    .map((match) => stripMarkup(match[1]))
+    .filter(Boolean)
+    .slice(0, 30);
+}
+
+function extractSocialProfiles(links: string[]): string[] {
+  const domains = [
+    "linkedin.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "instagram.com",
+    "youtube.com",
+    "github.com",
+  ];
+  return links.filter((link) => {
+    try {
+      const host = new URL(link).hostname.toLowerCase();
+      return domains.some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+function extractContactPoints(
+  html: string,
+  sourceUrl: string,
+  evidence: EvidenceRef,
+): ContactPoint[] {
+  const contacts = new Map<string, ContactPoint>();
+  for (const match of html.matchAll(
+    /<a[^>]+href=["'](mailto:|tel:)([^"']+)["'][^>]*>/gi,
+  )) {
+    const kind =
+      match[1].toLowerCase() === "mailto:"
+        ? "business_email"
+        : "business_phone";
+    let value: string;
+    try {
+      value = decodeURIComponent(match[2]).split(/[?#]/)[0].trim();
+    } catch {
+      continue;
+    }
+    if (!value || (kind === "business_email" && !value.includes("@"))) continue;
+    const key = `${kind}:${value.toLowerCase()}`;
+    contacts.set(key, {
+      type: kind,
+      value,
+      status: "unverified",
+      evidence: [
+        {
+          ...evidence,
+          id: `${evidence.id}-${kind}-${contacts.size}`,
+          sourceUrl,
+          excerpt: `Public contact link: ${value}`,
+        },
+      ],
+    });
+  }
+  return [...contacts.values()].slice(0, 20);
+}
+
+async function buildEvidence(url: string, text: string): Promise<EvidenceRef> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  const contentHash = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return {
+    id: makeId("evidence", url),
+    sourceUrl: url,
+    sourceType: "website",
+    capturedAt: new Date().toISOString(),
+    contentHash,
+    excerpt: text.slice(0, 500),
+    confidence: 0.85,
+  };
+}
+
+export async function extractSiteIntelligence(
+  url: string,
+  html: string,
+  runId: string,
+): Promise<SiteIntelligence> {
+  const text = stripMarkup(html);
+  const links = extractLinks(html, url);
+  const evidence = await buildEvidence(url, text);
+  const contactPoints = extractContactPoints(html, url, evidence);
+  return {
+    runId,
+    url,
+    canonicalUrl: (() => {
+      const canonical = html.match(
+        /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["'][^>]*>/i,
+      )?.[1];
+      try {
+        const parsed = new URL(canonical ?? url, url);
+        return parsed.protocol === "http:" || parsed.protocol === "https:"
+          ? parsed.toString()
+          : url;
+      } catch {
+        return url;
+      }
+    })(),
+    title: html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? null,
+    description: readMeta(html, "description"),
+    headings: extractHeadings(html),
+    links,
+    socialProfiles: extractSocialProfiles(links),
+    contactPoints,
+    textPreview: text.slice(0, 2000),
+    evidence: [evidence],
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
+  const graph = new StateGraph(SiteState)
+    .addNode("fetchSite", async (state) => {
+      assertPublicUrl(state.url);
+      const response = await fetcher(state.url, {
+        headers: { "user-agent": "HytraxGTM/0.1 (+https://hytrax.example)" },
+        redirect: "follow",
+      });
+      if (response.url) assertPublicUrl(response.url);
+      if (!response.ok)
+        throw new Error(`Site returned HTTP ${response.status}`);
+      const contentType = response.headers.get("content-type") ?? "";
+      if (
+        !contentType.includes("text/html") &&
+        !contentType.includes("application/xhtml+xml")
+      ) {
+        throw new Error("The URL did not return HTML");
+      }
+      const html = (await response.text()).slice(0, 5_000_000);
+      return { html } satisfies Partial<SiteGraphState>;
+    })
+    .addNode("extract", async (state) => {
+      if (!state.html) throw new Error("Missing fetched HTML");
+      const result = await extractSiteIntelligence(
+        state.url,
+        state.html,
+        state.runId,
+      );
+      return { result } satisfies Partial<SiteGraphState>;
+    })
+    .addEdge(START, "fetchSite")
+    .addEdge("fetchSite", "extract")
+    .addEdge("extract", END)
+    .compile();
+
+  return graph;
+}
+
+export async function runSiteIntelligence(
+  url: string,
+  fetcher: typeof fetch = fetch,
+): Promise<SiteIntelligence> {
+  const graph = createSiteIntelligenceGraph(fetcher);
+  const state = await graph.invoke({ runId: crypto.randomUUID(), url });
+  if (!state.result)
+    throw new Error("The intelligence graph returned no result");
+  return state.result;
+}
+
+export async function runSiteIntelligenceFromHtml(
+  url: string,
+  html: string,
+): Promise<SiteIntelligence> {
+  assertPublicUrl(url);
+  return extractSiteIntelligence(
+    url,
+    html.slice(0, 5_000_000),
+    crypto.randomUUID(),
+  );
+}
+
+export {
+  createProspectResearchGraph,
+  runProspectResearch,
+} from "./research.js";
+
+export { createOutreachDraft, draftOutreachReply } from "./outreach.js";

@@ -1,0 +1,17 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "hytrax-gtm-api-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+  },
+  "workflows": [
+    {
+      "name": "hytrax-site-intelligence-dev",
+      "binding": "SITE_INTELLIGENCE_WORKFLOW",
+      "class_name": "SiteIntelligenceWorkflow",
+    },
+  ],
+}

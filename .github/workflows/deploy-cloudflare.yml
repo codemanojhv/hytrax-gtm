@@ -1,0 +1,53 @@
+name: Deploy Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_api:
+        description: Deploy the API Worker and site-intelligence Workflow
+        required: true
+        default: true
+        type: boolean
+      deploy_web:
+        description: Build and deploy the Next.js/OpenNext web Worker
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy selected services
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Validate deployment inputs
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          if [ "${{ inputs.deploy_web }}" = "true" ]; then test -n "$NEXT_PUBLIC_API_URL"; fi
+          if [ "${{ inputs.deploy_api }}" = "true" ]; then test -n "$ALLOWED_ORIGIN"; fi
+      - name: Deploy API Worker
+        if: ${{ inputs.deploy_api }}
+        run: pnpm exec wrangler deploy --config apps/api/wrangler.jsonc --var "ALLOWED_ORIGIN:$ALLOWED_ORIGIN"
+      - name: Deploy web Worker
+        if: ${{ inputs.deploy_web }}
+        run: pnpm --filter @hytrax/web run deploy
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}

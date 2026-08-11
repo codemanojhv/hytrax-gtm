@@ -1,0 +1,34 @@
+{
+  "name": "hytrax-gtm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evidence-grounded AI prospect research and outreach orchestration.",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=20.9 <26",
+    "pnpm": ">=10.0.0 <11"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "workerd"
+    ]
+  },
+  "scripts": {
+    "dev": "pnpm --filter @hytrax/web dev",
+    "dev:api": "pnpm --filter @hytrax/api dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "format:check": "prettier --check .",
+    "build:cloudflare": "pnpm --filter @hytrax/web exec opennextjs-cloudflare build",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.120.1"
+  }
+}

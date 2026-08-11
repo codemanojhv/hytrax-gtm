@@ -1,0 +1,24 @@
+[project]
+name = "hytrax-research"
+version = "0.1.0"
+description = "Isolated public-web and Agent Reach research service for Hytrax GTM."
+requires-python = ">=3.12"
+dependencies = [
+  "agent-reach @ git+https://github.com/Panniantong/Agent-Reach.git@1221ecd0c3e0502ee37406f03543bedf7503f2c7",
+  "beautifulsoup4>=4.13.0,<5",
+  "httpx>=0.28.0,<1",
+  "pydantic>=2.11.0,<3",
+]
+
+[project.scripts]
+hytrax-research = "hytrax_research.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[dependency-groups]
+dev = ["pytest>=8.3,<9"]

@@ -1,0 +1,3 @@
+Hytrax GTM is distributed under the Apache License, Version 2.0.
+
+This repository is designed to integrate with third-party open-source projects and provider APIs. At release time, the complete dependency notices and license texts must be generated from the lockfiles and included here. No third-party credential, browser cookie, or provider secret is part of this repository.
