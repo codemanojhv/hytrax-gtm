@@ -2,16 +2,18 @@
 
 Evidence-grounded, approval-first agentic GTM orchestration.
 
-Hytrax turns a public website (or an uploaded HTML export) into a cited sales
-brief, researches potential customers, preserves public social/contact evidence,
-drafts personalized outreach, and pauses before any consequential connector
-action. The operator dashboard makes the evidence, policy decision, connector
-health, and human approval visible in one place.
+Hytrax is an autonomous, approval-first GTM employee. Give it one company
+website: it understands the offer, infers the ICP, chooses discovery queries,
+finds and ranks candidate accounts, preserves public evidence and business
+contact routes, prepares an outreach sequence, and presents one complete
+decision packet. The operator approves or rejects; the same durable workflow
+then resumes and executes only through healthy, authorized connectors.
 
-> **Current release:** functional vertical slice / approval-first pilot.
-> Research and drafting are automated; real email, CRM, social, calendar, and
-> voice actions remain disabled until their provider OAuth, webhook, policy, and
-> durable-storage gates are implemented.
+> **Current release:** durable autonomous control plane. D1 persistence,
+> LangGraph planning, Workers AI, Cloudflare Workflows approval events, approval
+> packets, and connector gates are live. Real prospect email remains blocked
+> until Gmail or Outlook OAuth is installed and healthy; the system will never
+> claim a send occurred without that provider receipt.
 
 ## Live deployment
 
@@ -24,6 +26,21 @@ Try the Research Lab with either:
 - `https://rehai.rarestar.studio`
 - `https://www.rehai.rarestar.studio` (Hytrax retries the canonical host when
   the `www` DNS alias is missing)
+
+## Operator experience
+
+1. Paste the company website and click **Start employee**.
+2. Hytrax derives the target audience and discovery strategy by itself.
+3. It researches public company sites, scores fit, gathers public business
+   contact routes, and drafts the first touch plus follow-ups.
+4. The dashboard shows one approval packet: audience, chosen accounts, fit
+   reasons, contact counts, message preview, planned actions, and blocked
+   actions.
+5. Click **Approve** to resume the durable Cloudflare Workflow. Rejecting stops
+   the run before any external action.
+6. If a required connector is missing, Hytrax creates the next concrete setup
+   approval and preserves the approved plan. It does not silently skip or invent
+   execution.
 
 ## What is implemented
 
@@ -42,9 +59,20 @@ Try the Research Lab with either:
 
 ### Agentic GTM control plane
 
-- Mission control: queue a goal, target website, and desired outcome.
+- One-field mission control: only the company website is required.
+- Workers AI structured planning with a deterministic, evidence-only fallback.
+- Autonomous ICP, target-role, query, offer, CTA, and message inference.
+- Cloudflare Web Search discovery binding with source-site relationship-graph
+  fallback. The current Cloudflare account reports `account_disabled` for Web
+  Search, so live runs expose that as a connector blocker instead of inventing
+  prospects.
 - Approval queue: typed approval kind, risk level, required role, connector,
-  action preview, evidence count, expiry, and decision note.
+  action preview, audience, chosen accounts, fit reasons, message, evidence
+  count, expiry, and decision note.
+- Durable `waitForEvent` approval: approve/reject sends an event to the exact
+  running Workflow instance.
+- Cloudflare D1 persistence for workspaces, runs, approvals, prospects,
+  messages, suppressions, connector installations, and audit events.
 - Autonomy modes: `copilot`, `approval_required`, and `autonomous_safe`.
 - Run and activity timeline: agent proposals, human decisions, connector gates,
   and policy blocks.
@@ -56,8 +84,8 @@ Try the Research Lab with either:
 
 ### Research and outreach
 
-- Candidate research against explicit ICP signals with fit scores and source
-  evidence.
+- Candidate discovery and research from an AI-derived ICP, with fit scores and
+  source evidence. The manual research lab remains only as a diagnostic view.
 - Agent Reach isolated behind the Python research service; browser sessions and
   cookies stay on the user-controlled Reach Runner.
 - Personalized first-touch and follow-up drafts.
@@ -65,7 +93,8 @@ Try the Research Lab with either:
   responses.
 - Public contacts remain `unverified`; a public `mailto:` link is never treated
   as consent or sender authorization.
-- No send operation exists in the current pilot.
+- Approved execution fails closed until Gmail or Outlook is connected. No fake
+  or simulated provider success is recorded.
 
 ## Agent lifecycle
 
@@ -84,11 +113,11 @@ flowchart LR
   triage --> gate
 ```
 
-The production LangGraph lifecycle is specified in
+The lifecycle is specified in
 [`docs/agentic-gtm-control-plane.md`](docs/agentic-gtm-control-plane.md). The
-local Worker proves the contracts and approval boundary with deterministic
-graphs and a memory-backed demo store. Production persistence is defined in
-[`database/migrations/0002_control_plane.sql`](database/migrations/0002_control_plane.sql).
+deployed Worker uses LangGraph for AI planning and evidence graphs, Cloudflare
+Workflows for durable execution and approvals, and D1 for the control-plane
+record. PostgreSQL remains the future multi-tenant scale path.
 
 ## Repository map
 
@@ -111,13 +140,15 @@ graphs and a memory-backed demo store. Production persistence is defined in
 
 ## Runtime map
 
-| Component | Local                   | Cloud                              | Responsibility                                |
-| --------- | ----------------------- | ---------------------------------- | --------------------------------------------- |
-| Web       | Next dev server `:3000` | Cloudflare Pages static export     | Intake and operator dashboard                 |
-| API       | Wrangler Worker `:8787` | `hytrax-gtm-api-dev` Worker        | Typed API, policy boundary, orchestration     |
-| Graphs    | Node/Vitest             | Worker bundle                      | LangGraphJS intelligence/research/draft seams |
-| Research  | `uv` environment        | Future isolated container          | Agent Reach and bounded web research          |
-| Database  | Not provisioned         | Future managed PostgreSQL/pgvector | Tenancy, evidence, checkpoints, approvals     |
+| Component | Local                   | Cloud                          | Responsibility                                |
+| --------- | ----------------------- | ------------------------------ | --------------------------------------------- |
+| Web       | Next dev server `:3000` | Cloudflare Pages static export | Intake and operator dashboard                 |
+| API       | Wrangler Worker `:8787` | `hytrax-gtm-api-dev` Worker    | Typed API, policy boundary, orchestration     |
+| Graphs    | Node/Vitest             | Worker bundle                  | LangGraphJS intelligence/research/draft seams |
+| Research  | `uv` environment        | Future isolated container      | Agent Reach and bounded web research          |
+| Database  | Local D1 via Wrangler   | Cloudflare D1                  | Runs, prospects, approvals, replies, audit    |
+| AI        | Remote binding          | Workers AI                     | Structured ICP and outreach planning          |
+| Discovery | Remote binding          | Cloudflare Web Search          | Candidate company discovery; account-gated    |
 
 ## API reference
 
@@ -133,6 +164,7 @@ graphs and a memory-backed demo store. Production persistence is defined in
 | `POST` | `/v1/research/prospects`     | Research up to 25 candidate URLs against ICP signals                    |
 | `POST` | `/v1/outreach/drafts`        | Generate policy-checked first-touch and follow-up drafts                |
 | `POST` | `/v1/outreach/replies/draft` | Classify a reply and produce a reviewable response/suppression proposal |
+| `POST` | `/v1/webhooks/email/reply`   | Persist, triage, suppress, or create the next reply approval            |
 
 ### Control plane
 
@@ -141,7 +173,7 @@ graphs and a memory-backed demo store. Production persistence is defined in
 | `GET`  | `/v1/dashboard`                | Metrics, runs, approvals, connectors, and activity |
 | `GET`  | `/v1/approvals`                | List approval requests                             |
 | `POST` | `/v1/approvals/:id/decision`   | Approve, reject, or cancel a request               |
-| `POST` | `/v1/runs/gtm`                 | Queue an approval-first GTM mission                |
+| `POST` | `/v1/runs/gtm`                 | Start the autonomous employee from one website     |
 | `GET`  | `/v1/connectors`               | List connector capabilities and health status      |
 | `POST` | `/v1/connectors/:id/authorize` | Begin connector authorization seam                 |
 
@@ -200,15 +232,15 @@ user-controlled Reach Runner.
 
 Copy `.env.example` for local development. Never commit a real secret.
 
-| Variable                                    | Used by                | Required when                     | Notes                                       |
-| ------------------------------------------- | ---------------------- | --------------------------------- | ------------------------------------------- |
-| `NEXT_PUBLIC_API_URL`                       | Web                    | Overriding local/live API routing | Public URL only; not a secret               |
-| `ALLOWED_ORIGIN`                            | Worker                 | Production CORS                   | Comma-separated allowed origins             |
-| `CLOUDFLARE_ACCOUNT_ID`                     | Wrangler/CI            | Cloudflare deployment             | Store as GitHub environment secret          |
-| `CLOUDFLARE_API_TOKEN`                      | Wrangler/CI            | Cloudflare deployment             | Use least privilege; never commit           |
-| `DATABASE_URL`                              | Future persistence     | PostgreSQL phase                  | Keep only in deployment secret manager      |
-| `OPENAI_API_KEY`                            | Future model provider  | LLM integration                   | Not required by current deterministic slice |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Future Gmail connector | Gmail OAuth                       | Configure through a secret manager          |
+| Variable                                    | Used by                | Required when                     | Notes                                     |
+| ------------------------------------------- | ---------------------- | --------------------------------- | ----------------------------------------- |
+| `NEXT_PUBLIC_API_URL`                       | Web                    | Overriding local/live API routing | Public URL only; not a secret             |
+| `ALLOWED_ORIGIN`                            | Worker                 | Production CORS                   | Comma-separated allowed origins           |
+| `CLOUDFLARE_ACCOUNT_ID`                     | Wrangler/CI            | Cloudflare deployment             | Store as GitHub environment secret        |
+| `CLOUDFLARE_API_TOKEN`                      | Wrangler/CI            | Cloudflare deployment             | Use least privilege; never commit         |
+| `DATABASE_URL`                              | Future scale path      | PostgreSQL phase                  | D1 requires no application secret         |
+| `OPENAI_API_KEY`                            | Optional provider      | External model integration        | Workers AI uses a binding, not an API key |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Future Gmail connector | Gmail OAuth                       | Configure through a secret manager        |
 
 ## Validation
 
@@ -241,6 +273,21 @@ pnpm --filter @hytrax/web exec wrangler pages deploy out `
   --project-name=hytrax-gtm-web-dev `
   --branch=main `
   --commit-dirty
+```
+
+The Worker deploy includes these bindings:
+
+- `DB` → `hytrax-gtm-control-plane-dev` (D1)
+- `GTM_EMPLOYEE_WORKFLOW` → `hytrax-gtm-employee-dev`
+- `SITE_INTELLIGENCE_WORKFLOW` → `hytrax-site-intelligence-dev`
+- `AI` → Workers AI
+- `WEB_SEARCH` → Cloudflare Web Search
+
+Apply D1 migrations before a new environment's first deploy:
+
+```powershell
+pnpm --filter @hytrax/api exec wrangler d1 migrations apply `
+  hytrax-gtm-control-plane-dev --remote
 ```
 
 ### GitHub Actions deployment
@@ -281,14 +328,16 @@ Before a real outbound connector is enabled, it must have:
 
 ## Production readiness boundary
 
-This repository is **not** yet a fully autonomous sender. The current control
-plane is memory-backed for the demo and resets across Worker isolates. Before a
-multi-tenant launch, complete:
+This repository is an autonomous researcher/planner with durable approvals; it
+is **not yet a fully connected sender**. Before contacting real prospects or
+launching a multi-tenant SaaS, complete:
 
 - Authenticated workspaces, membership roles, and PostgreSQL RLS.
-- LangGraph PostgresSaver checkpoints and resumable Workflow runs.
-- Durable approvals, events, connector installations, and action attempts from
-  `0002_control_plane.sql`.
+- Workspace authentication, membership roles, and tenant isolation.
+- Gmail or Outlook OAuth, token rotation, sender verification, quota handling,
+  and provider idempotency/receipt storage.
+- Enable Cloudflare Web Search for the account or connect an approved discovery
+  provider such as Agent Reach/Apollo.
 - R2 evidence retention/deletion, quotas, retries, dead-letter handling, and
   observability.
 - Gmail/Outlook OAuth and signed reply/bounce/unsubscribe webhooks.

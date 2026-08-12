@@ -252,6 +252,72 @@ a {
   text-transform: uppercase;
 }
 
+.approval-packet {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line-bright);
+  border-radius: 10px;
+  background: rgba(8, 14, 11, 0.7);
+}
+
+.approval-packet > div > span,
+.packet-message > span {
+  color: var(--lime-dark);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.approval-packet p {
+  white-space: pre-line;
+}
+
+.packet-stats {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.packet-stats b {
+  color: var(--lime);
+  font-size: 22px;
+}
+
+.packet-accounts {
+  display: grid;
+  gap: 7px;
+}
+
+.packet-accounts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.packet-accounts small {
+  grid-column: 1 / -1;
+}
+
+.packet-accounts span {
+  color: var(--blue);
+  font-size: 11px;
+}
+
+.packet-message {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border-left: 2px solid var(--lime-dark);
+  background: var(--panel-raised);
+}
+
 .sidebar-label {
   margin: 31px 10px 11px;
   color: #506057;

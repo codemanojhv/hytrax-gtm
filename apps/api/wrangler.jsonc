@@ -9,12 +9,33 @@
   },
   "observability": {
     "enabled": true,
+    "head_sampling_rate": 1,
   },
+  "ai": {
+    "binding": "AI",
+  },
+  "websearch": {
+    "binding": "WEB_SEARCH",
+    "remote": true,
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hytrax-gtm-control-plane-dev",
+      "database_id": "bde1d639-ed8c-481c-9a59-5ae291a582f4",
+      "migrations_dir": "../../database/d1",
+    },
+  ],
   "workflows": [
     {
       "name": "hytrax-site-intelligence-dev",
       "binding": "SITE_INTELLIGENCE_WORKFLOW",
       "class_name": "SiteIntelligenceWorkflow",
+    },
+    {
+      "name": "hytrax-gtm-employee-dev",
+      "binding": "GTM_EMPLOYEE_WORKFLOW",
+      "class_name": "GtmEmployeeWorkflow",
     },
   ],
 }

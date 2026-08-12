@@ -398,3 +398,7 @@ export {
 } from "./research.js";
 
 export { createOutreachDraft, draftOutreachReply } from "./outreach.js";
+export {
+  createAutonomousPlanningGraph,
+  runAutonomousPlanning,
+} from "./autonomous.js";

@@ -28,7 +28,7 @@ type ApiEnvelope<T> = {
 const navItems = [
   { id: "command", label: "Command center", glyph: "⌁" },
   { id: "approvals", label: "Approval queue", glyph: "✓" },
-  { id: "research", label: "Research lab", glyph: "◌" },
+  { id: "research", label: "Evidence inspector", glyph: "◌" },
   { id: "connectors", label: "Connectors", glyph: "⟐" },
   { id: "activity", label: "Activity log", glyph: "↗" },
 ] as const;
@@ -135,11 +135,7 @@ export default function HomePage() {
   const [senderCompany, setSenderCompany] = useState("");
   const [offer, setOffer] = useState("");
   const [callToAction, setCallToAction] = useState("");
-  const [missionName, setMissionName] = useState("Rehai signal sweep");
   const [missionUrl, setMissionUrl] = useState("https://rehai.rarestar.studio");
-  const [missionGoal, setMissionGoal] = useState(
-    "Find high-fit rehabilitation partners and prepare grounded first-touch drafts.",
-  );
 
   const pendingApprovals = useMemo(
     () =>
@@ -179,6 +175,8 @@ export default function HomePage() {
 
   useEffect(() => {
     void loadDashboard();
+    const timer = window.setInterval(() => void loadDashboard(), 5_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   function splitValues(value: string): string[] {
@@ -335,14 +333,12 @@ export default function HomePage() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             targetUrl: missionUrl,
-            name: missionName,
-            goal: missionGoal,
           }),
         },
       );
       await loadDashboard(true);
       setToast(
-        "Mission queued. The agent is waiting at the approval boundary.",
+        "Employee started. It is choosing the audience and accounts now.",
       );
     } catch (caught) {
       setError(
@@ -457,7 +453,7 @@ export default function HomePage() {
             </button>
           </div>
           <div className="sidebar-footer">
-            <span>v0.2 pilot</span>
+            <span>v0.3 durable employee</span>
             <span>·</span>
             <span>All systems nominal</span>
           </div>
@@ -468,13 +464,14 @@ export default function HomePage() {
             <div>
               <p className="kicker">AUTONOMOUS REVENUE OPERATING SYSTEM</p>
               <h1>
-                Signal in.
+                One website in.
                 <br />
-                <em>Judgement at the edge.</em>
+                <em>You only approve.</em>
               </h1>
               <p className="header-copy">
-                Hytrax researches the market, assembles evidence, and prepares
-                the next move. Your team decides what leaves the system.
+                Hytrax understands the offer, chooses the ICP, finds and ranks
+                accounts, prepares outreach, and handles replies. You approve
+                each consequential next action.
               </p>
             </div>
             <div className="header-actions">
@@ -526,50 +523,33 @@ export default function HomePage() {
                   <div className="panel-heading">
                     <div>
                       <p className="kicker">MISSION CONTROL</p>
-                      <h2>Start a GTM mission.</h2>
+                      <h2>Hire the GTM employee.</h2>
                     </div>
                     <span className="live-pill">
                       <span /> LIVE GRAPH
                     </span>
                   </div>
                   <p className="panel-copy">
-                    One goal in. The agent researches, scores, drafts, and stops
-                    before any consequential connector action.
+                    Give Hytrax only the company website. It derives the
+                    audience, search strategy, targets, contacts, and sequence.
+                    You do not build lists or choose the ICP.
                   </p>
-                  <div className="field-grid two-up">
-                    <label>
-                      Mission name
-                      <input
-                        value={missionName}
-                        onChange={(event) => setMissionName(event.target.value)}
-                        required
-                      />
-                    </label>
-                    <label>
-                      Target website
-                      <input
-                        value={missionUrl}
-                        onChange={(event) => setMissionUrl(event.target.value)}
-                        type="url"
-                        required
-                      />
-                    </label>
-                  </div>
                   <label>
-                    Desired outcome
-                    <textarea
-                      value={missionGoal}
-                      onChange={(event) => setMissionGoal(event.target.value)}
-                      rows={2}
+                    Your company website
+                    <input
+                      value={missionUrl}
+                      onChange={(event) => setMissionUrl(event.target.value)}
+                      placeholder="https://yourcompany.com"
+                      type="url"
                       required
                     />
                   </label>
                   <div className="mission-footer">
                     <span className="safe-note">
-                      <span>●</span> Research + drafting auto-run
+                      <span>●</span> ICP + research + drafting run automatically
                     </span>
                     <button className="primary-button" type="submit">
-                      Launch mission <span>↗</span>
+                      Start employee <span>↗</span>
                     </button>
                   </div>
                 </form>
@@ -615,9 +595,12 @@ export default function HomePage() {
                       <div className="run-callout">
                         <span>◉</span>
                         <p>
-                          Agent paused for your review.{" "}
+                          {activeRun.lastBlocker
+                            ? activeRun.lastBlocker
+                            : activeRun.audienceSummary ||
+                              "The employee is working autonomously."}{" "}
                           <button onClick={() => setView("approvals")}>
-                            Open approval queue →
+                            Open the decision →
                           </button>
                         </p>
                       </div>
@@ -689,8 +672,8 @@ export default function HomePage() {
             <section className="panel page-panel">
               <PageHeading
                 eyebrow="HUMAN CHECKPOINTS"
-                title="Nothing consequential happens in the dark."
-                copy="Every campaign launch, message send, CRM write, and social action becomes a typed approval request with evidence, risk, and an explicit decision."
+                title="Review the decision. Click approve."
+                copy="Hytrax chooses the ICP, accounts, contacts, message, and next step. Each packet shows the evidence and exact external action; approving resumes the same durable workflow."
               />
               <div className="approval-list">
                 {dashboard.approvals.map((approval) => (
@@ -739,8 +722,8 @@ export default function HomePage() {
             <section className="research-view">
               <PageHeading
                 eyebrow="RESEARCH LAB"
-                title="Turn public signals into a ranked queue."
-                copy="Use the direct site reader for a quick brief, or bring your ICP and candidate domains into the evidence-grounded research graph."
+                title="Inspect what the employee found."
+                copy="This diagnostic view is optional. Normal operation starts from one website and does not require you to supply an ICP or candidate list."
               />
               <div className="split-grid research-grid">
                 <section className="panel compact-form">
@@ -1035,10 +1018,53 @@ function ApprovalRow({
         </div>
         <p>{approval.summary}</p>
         {expanded && (
-          <div className="approval-preview">
-            <span>PROPOSED ACTION</span>
-            {approval.actionPreview}
-          </div>
+          <>
+            <div className="approval-preview">
+              <span>PROPOSED ACTION</span>
+              {approval.actionPreview}
+            </div>
+            {approval.packet && (
+              <div className="approval-packet">
+                <div>
+                  <span>AUDIENCE CHOSEN BY AI</span>
+                  <p>{approval.packet.audience}</p>
+                </div>
+                <div className="packet-stats">
+                  <b>{approval.packet.selectedAccounts.length}</b>
+                  <small>selected accounts</small>
+                  <b>
+                    {approval.packet.selectedAccounts.reduce(
+                      (total, account) => total + account.contactCount,
+                      0,
+                    )}
+                  </b>
+                  <small>public contact routes</small>
+                </div>
+                {approval.packet.selectedAccounts.length > 0 && (
+                  <div className="packet-accounts">
+                    {approval.packet.selectedAccounts
+                      .slice(0, 5)
+                      .map((account) => (
+                        <div key={account.companyUrl}>
+                          <strong>{account.companyName}</strong>
+                          <span>{account.fitScore}% fit</span>
+                          <small>{account.fitReasons[0]}</small>
+                        </div>
+                      ))}
+                  </div>
+                )}
+                <div className="packet-message">
+                  <span>MESSAGE PREVIEW</span>
+                  <strong>{approval.packet.subject}</strong>
+                  <p>{approval.packet.messagePreview}</p>
+                </div>
+                <small>
+                  Discovery: {approval.packet.discoveryProvider} ·{" "}
+                  {approval.packet.followUpCount} planned follow-ups
+                </small>
+              </div>
+            )}
+          </>
         )}
         <small>
           {formatDate(approval.requestedAt)} · {approval.requestedBy} ·{" "}

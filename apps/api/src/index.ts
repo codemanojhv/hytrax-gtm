@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
 import {
   approvalDecisionRequestSchema,
   gtmRunRequestSchema,
@@ -23,18 +24,23 @@ import {
   getApprovals,
   getConnectors,
   getDashboard,
+  ingestInboundReply,
   launchGtmRun,
 } from "./control-plane.js";
-import { SiteIntelligenceWorkflow } from "./workflows.js";
+import { GtmEmployeeWorkflow, SiteIntelligenceWorkflow } from "./workflows.js";
 
 type Bindings = {
   ALLOWED_ORIGIN?: string;
+  DB?: D1Database;
+  AI?: Ai;
+  WEB_SEARCH?: WebSearch;
   SITE_INTELLIGENCE_WORKFLOW?: {
     create(options: {
       id?: string;
       params: { runId: string; url: string };
     }): Promise<{ id: string }>;
   };
+  GTM_EMPLOYEE_WORKFLOW?: Workflow;
 };
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -76,22 +82,29 @@ app.get("/v1", (context) =>
 );
 
 app.get("/v1/dashboard", (context) =>
-  context.json({ ok: true, data: getDashboard() }, 200),
+  getDashboard(context.env ?? {}).then((data) =>
+    context.json({ ok: true, data }, 200),
+  ),
 );
 
 app.get("/v1/connectors", (context) =>
-  context.json({ ok: true, data: getConnectors() }, 200),
+  getConnectors(context.env ?? {}).then((data) =>
+    context.json({ ok: true, data }, 200),
+  ),
 );
 
 app.get("/v1/approvals", (context) =>
-  context.json({ ok: true, data: getApprovals() }, 200),
+  getApprovals(context.env ?? {}).then((data) =>
+    context.json({ ok: true, data }, 200),
+  ),
 );
 
 app.post(
   "/v1/approvals/:id/decision",
   zValidator("json", approvalDecisionRequestSchema),
   async (context) => {
-    const result = decideApproval(
+    const result = await decideApproval(
+      context.env ?? {},
       context.req.param("id"),
       context.req.valid("json"),
     );
@@ -103,13 +116,19 @@ app.post(
   "/v1/runs/gtm",
   zValidator("json", gtmRunRequestSchema),
   async (context) => {
-    const result = launchGtmRun(context.req.valid("json"));
+    const result = await launchGtmRun(
+      context.env ?? {},
+      context.req.valid("json"),
+    );
     return context.json({ ok: true, data: result }, 202);
   },
 );
 
 app.post("/v1/connectors/:id/authorize", async (context) => {
-  const result = await authorizeConnector(context.req.param("id"));
+  const result = await authorizeConnector(
+    context.env ?? {},
+    context.req.param("id"),
+  );
   return context.json({ ok: true, data: result }, 200);
 });
 
@@ -219,6 +238,23 @@ app.post(
 );
 
 app.post(
+  "/v1/webhooks/email/reply",
+  zValidator(
+    "json",
+    outreachReplyRequestSchema.extend({
+      runId: z.string().optional(),
+      providerMessageId: z.string().optional(),
+    }),
+  ),
+  async (context) => {
+    const input = context.req.valid("json");
+    const triage = draftOutreachReply(input);
+    const result = await ingestInboundReply(context.env ?? {}, input, triage);
+    return context.json({ ok: true, data: result }, 202);
+  },
+);
+
+app.post(
   "/v1/runs/site-intelligence",
   zValidator("json", intelligenceRequestSchema),
   async (context) => {
@@ -255,4 +291,4 @@ app.notFound((context) => context.json({ ok: false, error: "not_found" }, 404));
 
 export default app;
 export { app };
-export { SiteIntelligenceWorkflow };
+export { GtmEmployeeWorkflow, SiteIntelligenceWorkflow };

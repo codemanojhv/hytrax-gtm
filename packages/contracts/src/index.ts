@@ -78,6 +78,18 @@ export const icpDefinitionSchema = z.object({
     .default([]),
 });
 
+export const autonomousGtmPlanSchema = z.object({
+  companyName: z.string().min(1),
+  offerSummary: z.string().min(1),
+  audience: z.string().min(1),
+  icp: icpDefinitionSchema,
+  searchQueries: z.array(z.string().min(3)).min(1).max(6),
+  whyNow: z.array(z.string().min(1)).min(1).max(8),
+  subject: z.string().min(1).max(160),
+  messagePreview: z.string().min(1).max(2_000),
+  callToAction: z.string().min(1).max(240),
+});
+
 export const prospectResearchRequestSchema = z.object({
   candidates: z.array(httpUrlSchema).min(1).max(25),
   icp: icpDefinitionSchema.default({}),
@@ -204,6 +216,31 @@ export const approvalRequestSchema = z.object({
   actionPreview: z.string().min(1),
   evidenceCount: z.number().int().min(0),
   decisionNote: z.string().nullable(),
+  packet: z
+    .object({
+      audience: z.string().min(1),
+      whyNow: z.array(z.string().min(1)).max(8),
+      targetRoles: z.array(z.string().min(1)).max(12),
+      regions: z.array(z.string().min(1)).max(12),
+      selectedAccounts: z
+        .array(
+          z.object({
+            companyName: z.string().min(1),
+            companyUrl: httpUrlSchema,
+            fitScore: z.number().min(0).max(100),
+            fitReasons: z.array(z.string().min(1)).max(6),
+            contactCount: z.number().int().min(0),
+          }),
+        )
+        .max(25),
+      subject: z.string().min(1),
+      messagePreview: z.string().min(1),
+      followUpCount: z.number().int().min(0).max(5),
+      plannedActions: z.array(z.string().min(1)).max(12),
+      blockedActions: z.array(z.string().min(1)).max(12),
+      discoveryProvider: z.string().min(1),
+    })
+    .optional(),
 });
 
 export const approvalDecisionRequestSchema = z.object({
@@ -213,8 +250,8 @@ export const approvalDecisionRequestSchema = z.object({
 
 export const gtmRunRequestSchema = z.object({
   targetUrl: httpUrlSchema,
-  name: z.string().trim().min(1).max(120),
-  goal: z.string().trim().min(1).max(500),
+  name: z.string().trim().min(1).max(120).optional(),
+  goal: z.string().trim().min(1).max(500).optional(),
 });
 
 export const gtmRunStatusSchema = z.enum([
@@ -243,6 +280,11 @@ export const gtmRunSchema = z.object({
   ]),
   progress: z.number().int().min(0).max(100),
   approvalId: z.string().min(1).nullable(),
+  workflowInstanceId: z.string().min(1).nullable().default(null),
+  audienceSummary: z.string().nullable().default(null),
+  selectedAccountCount: z.number().int().min(0).default(0),
+  selectedContactCount: z.number().int().min(0).default(0),
+  lastBlocker: z.string().nullable().default(null),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
@@ -349,6 +391,7 @@ export type IntelligenceRequest = z.infer<typeof intelligenceRequestSchema>;
 export type EvidenceRef = z.infer<typeof evidenceRefSchema>;
 export type SiteIntelligence = z.infer<typeof siteIntelligenceSchema>;
 export type IcpDefinition = z.infer<typeof icpDefinitionSchema>;
+export type AutonomousGtmPlan = z.infer<typeof autonomousGtmPlanSchema>;
 export type ProspectResearchRequest = z.infer<
   typeof prospectResearchRequestSchema
 >;

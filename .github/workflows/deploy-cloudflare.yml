@@ -45,7 +45,9 @@ jobs:
           if [ "${{ inputs.deploy_api }}" = "true" ]; then test -n "$ALLOWED_ORIGIN"; fi
       - name: Deploy API Worker
         if: ${{ inputs.deploy_api }}
-        run: pnpm exec wrangler deploy --config apps/api/wrangler.jsonc --var "ALLOWED_ORIGIN:$ALLOWED_ORIGIN"
+        run: |
+          pnpm exec wrangler d1 migrations apply hytrax-gtm-control-plane-dev --remote --config apps/api/wrangler.jsonc
+          pnpm exec wrangler deploy --config apps/api/wrangler.jsonc --var "ALLOWED_ORIGIN:$ALLOWED_ORIGIN"
       - name: Build static web
         if: ${{ inputs.deploy_web }}
         run: pnpm --filter @hytrax/web run build:static

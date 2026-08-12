@@ -4,15 +4,22 @@ import {
   gtmRunRequestSchema,
   type ActivityEvent,
   type ApprovalRequest,
+  type AutonomousGtmPlan,
   type Connector,
   type DashboardSnapshot,
   type GtmRun,
   type GtmRunRequest,
+  type ProspectMatch,
 } from "@hytrax/contracts";
 import { createDefaultConnectorRegistry } from "@hytrax/connectors";
 
+export type ControlPlaneEnv = {
+  DB?: D1Database;
+  GTM_EMPLOYEE_WORKFLOW?: Workflow;
+};
+
 const workspaceId = "demo-workspace";
-const workspaceName = "Hytrax GTM / Rehai";
+const workspaceName = "Hytrax GTM / Autonomous employee";
 const registry = createDefaultConnectorRegistry();
 
 function iso(offsetMinutes = 0): string {
@@ -24,338 +31,527 @@ function connectorManifest(
   override: Partial<Connector> = {},
 ): Connector {
   const adapter = registry.create(id);
-  return {
-    ...adapter.manifest,
-    ...override,
-  };
+  return { ...adapter.manifest, ...override };
 }
 
-const connectors: Connector[] = [
+const connectorDefaults: Connector[] = [
   connectorManifest("agent-reach", {
     status: "connected",
-    lastSyncAt: iso(-18),
     healthMessage:
-      "Public research runner healthy · last evidence 18 minutes ago.",
+      "Public website and social evidence research is enabled; session-bound work remains isolated.",
   }),
   connectorManifest("gmail", {
     status: "needs_auth",
-    healthMessage: "Connect a sender mailbox before any message can be sent.",
+    healthMessage:
+      "Connect a sender mailbox before an approved message can leave Hytrax.",
   }),
   connectorManifest("outlook", {
     status: "planned",
     healthMessage:
-      "Available after Microsoft OAuth is configured for this workspace.",
+      "Microsoft OAuth adapter is ready to be installed per workspace.",
   }),
   connectorManifest("hubspot", {
     status: "needs_auth",
-    healthMessage: "Connect CRM write-back to sync approved account activity.",
+    healthMessage: "CRM write-back is approval-gated and requires OAuth.",
   }),
   connectorManifest("slack", {
     status: "needs_auth",
-    healthMessage: "Connect Slack to receive approval and run notifications.",
+    healthMessage: "Approval notifications require a workspace connection.",
   }),
   connectorManifest("calendar", {
     status: "planned",
     healthMessage:
-      "Meeting booking stays disabled until a calendar is connected.",
+      "Meeting booking remains blocked until calendar authorization.",
   }),
   connectorManifest("voice", {
     status: "disabled",
-    approvalMode: "approval_required",
     healthMessage:
-      "Voice is disabled until consent, disclosure, and regional policies are configured.",
+      "Voice remains disabled until consent, disclosure, and regional policy are configured.",
   }),
 ];
 
-const approvals: ApprovalRequest[] = [
-  {
-    id: "approval-rehai-launch",
-    workspaceId,
-    kind: "campaign_launch",
-    title: "Approve the Rehai founder campaign",
-    summary:
-      "12 evidence-backed accounts are ready for a reviewed email sequence. No messages will send until a mailbox is connected and this approval is recorded.",
-    risk: "high",
-    status: "pending",
-    requestedBy: "Signal agent",
-    requestedAt: iso(-34),
-    expiresAt: iso(7 * 24 * 60),
-    requiredRole: "reviewer",
-    connectorId: "gmail",
-    actionPreview:
-      "Create 12 personalized drafts · schedule 0 sends · write 0 CRM records",
-    evidenceCount: 38,
-    decisionNote: null,
-  },
-  {
-    id: "approval-hubspot-writeback",
-    workspaceId,
-    kind: "crm_write",
-    title: "Allow approved research to write to HubSpot",
-    summary:
-      "The agent wants to create or update account records with source links and fit reasons. Connector authorization is still required.",
-    risk: "medium",
-    status: "pending",
-    requestedBy: "Research agent",
-    requestedAt: iso(-96),
-    expiresAt: iso(3 * 24 * 60),
-    requiredRole: "admin",
-    connectorId: "hubspot",
-    actionPreview:
-      "Upsert 12 accounts · attach 38 evidence links · no lifecycle stage changes",
-    evidenceCount: 38,
-    decisionNote: null,
-  },
-];
+const memory = {
+  runs: [] as GtmRun[],
+  approvals: [] as ApprovalRequest[],
+  activity: [] as ActivityEvent[],
+  connectors: connectorDefaults.map((connector) => ({ ...connector })),
+};
 
-const runs: GtmRun[] = [
-  {
-    id: "run-rehai-research",
-    workspaceId,
-    name: "Rehai neurological recovery signal sweep",
-    goal: "Find high-fit rehabilitation partners and prepare grounded first-touch drafts.",
-    targetUrl: "https://rehai.rarestar.studio",
-    status: "waiting_approval",
-    stage: "approval",
-    progress: 68,
-    approvalId: "approval-rehai-launch",
-    createdAt: iso(-42),
-    updatedAt: iso(-4),
-  },
-  {
-    id: "run-demo-complete",
-    workspaceId,
-    name: "Example Domain validation run",
-    goal: "Validate site extraction and policy gates.",
-    targetUrl: "https://example.com",
-    status: "completed",
-    stage: "done",
-    progress: 100,
-    approvalId: null,
-    createdAt: iso(-180),
-    updatedAt: iso(-160),
-  },
-];
+function parsePacket(value: unknown): ApprovalRequest["packet"] {
+  if (!value) return undefined;
+  try {
+    return (
+      typeof value === "string" ? JSON.parse(value) : value
+    ) as ApprovalRequest["packet"];
+  } catch {
+    return undefined;
+  }
+}
 
-const activity: ActivityEvent[] = [
-  {
-    id: "activity-1",
-    createdAt: iso(-4),
-    actor: "agent",
-    kind: "approval_requested",
-    title: "Approval requested",
-    detail:
-      "Rehai campaign is waiting for a reviewer before any outbound action.",
-    status: "warning",
-  },
-  {
-    id: "activity-2",
-    createdAt: iso(-18),
-    actor: "connector",
-    kind: "research_sync",
-    title: "Agent Reach returned fresh evidence",
-    detail:
-      "38 source claims were normalized with provenance and confidence scores.",
-    status: "success",
-  },
-  {
-    id: "activity-3",
-    createdAt: iso(-34),
-    actor: "system",
-    kind: "connector_gate",
-    title: "Gmail send gate held",
-    detail: "No mailbox is connected, so the send node cannot execute.",
-    status: "blocked",
-  },
-  {
-    id: "activity-4",
-    createdAt: iso(-68),
-    actor: "agent",
-    kind: "draft_created",
-    title: "12 drafts grounded",
-    detail:
-      "Each draft carries evidence links and a deterministic policy decision.",
-    status: "success",
-  },
-];
+function rowToRun(row: Record<string, unknown>): GtmRun {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    name: String(row.name),
+    goal: String(row.goal),
+    targetUrl: String(row.target_url),
+    status: row.status as GtmRun["status"],
+    stage: row.stage as GtmRun["stage"],
+    progress: Number(row.progress),
+    approvalId: row.approval_id ? String(row.approval_id) : null,
+    workflowInstanceId: row.workflow_instance_id
+      ? String(row.workflow_instance_id)
+      : null,
+    audienceSummary: row.audience_summary ? String(row.audience_summary) : null,
+    selectedAccountCount: Number(row.selected_account_count || 0),
+    selectedContactCount: Number(row.selected_contact_count || 0),
+    lastBlocker: row.last_blocker ? String(row.last_blocker) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
 
-function metricValues() {
+function rowToApproval(row: Record<string, unknown>): ApprovalRequest {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    kind: row.kind as ApprovalRequest["kind"],
+    title: String(row.title),
+    summary: String(row.summary),
+    risk: row.risk as ApprovalRequest["risk"],
+    status: row.status as ApprovalRequest["status"],
+    requestedBy: String(row.requested_by),
+    requestedAt: String(row.requested_at),
+    expiresAt: String(row.expires_at),
+    requiredRole: row.required_role as ApprovalRequest["requiredRole"],
+    connectorId: row.connector_id ? String(row.connector_id) : null,
+    actionPreview: String(row.action_preview),
+    evidenceCount: Number(row.evidence_count || 0),
+    decisionNote: row.decision_note ? String(row.decision_note) : null,
+    packet: parsePacket(row.packet_json),
+  };
+}
+
+async function initialize(db: D1Database): Promise<void> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      "INSERT OR IGNORE INTO workspaces (id, name, autonomy_mode, created_at, updated_at) VALUES (?, ?, 'approval_required', ?, ?)",
+    )
+    .bind(workspaceId, workspaceName, now, now)
+    .run();
+  for (const connector of connectorDefaults) {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO connector_installations (id, workspace_id, connector_id, status, last_sync_at, health_message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        `${workspaceId}:${connector.id}`,
+        workspaceId,
+        connector.id,
+        connector.status,
+        connector.lastSyncAt,
+        connector.healthMessage,
+        now,
+      )
+      .run();
+  }
+}
+
+function metrics(runs: GtmRun[], approvals: ApprovalRequest[]) {
+  const accounts = runs.reduce(
+    (total, run) => total + run.selectedAccountCount,
+    0,
+  );
+  const contacts = runs.reduce(
+    (total, run) => total + run.selectedContactCount,
+    0,
+  );
   return [
     {
       key: "accounts",
-      label: "Accounts researched",
-      value: "184",
-      detail: "+31 this week",
+      label: "Accounts selected",
+      value: String(accounts),
+      detail: "Chosen by the employee",
       tone: "lime" as const,
     },
     {
       key: "qualified",
-      label: "High-fit accounts",
-      value: "42",
-      detail: "23% of researched",
+      label: "Contacts evidenced",
+      value: String(contacts),
+      detail: "Public business channels only",
       tone: "blue" as const,
     },
     {
       key: "approvals",
-      label: "Waiting for approval",
+      label: "Your decisions",
       value: String(
-        approvals.filter((approval) => approval.status === "pending").length,
+        approvals.filter((item) => item.status === "pending").length,
       ),
-      detail: "Nothing sends automatically",
+      detail: "One click resumes work",
       tone: "amber" as const,
     },
     {
       key: "reply",
-      label: "Positive reply rate",
-      value: "18.6%",
-      detail: "Evidence-backed pilot",
+      label: "External sends",
+      value: "0",
+      detail: "Blocked until mailbox OAuth",
       tone: "rose" as const,
     },
   ];
 }
 
-export function getDashboard(): DashboardSnapshot {
+export async function getDashboard(
+  env: ControlPlaneEnv = {},
+): Promise<DashboardSnapshot> {
+  if (!env.DB) {
+    return dashboardSnapshotSchema.parse({
+      workspaceId,
+      workspaceName,
+      autonomyMode: "approval_required",
+      metrics: metrics(memory.runs, memory.approvals),
+      approvals: memory.approvals,
+      connectors: memory.connectors,
+      runs: memory.runs,
+      activity: memory.activity,
+      generatedAt: new Date().toISOString(),
+    });
+  }
+  await initialize(env.DB);
+  const [runRows, approvalRows, eventRows, connectorRows] = await Promise.all([
+    env.DB.prepare(
+      "SELECT * FROM gtm_runs WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 50",
+    )
+      .bind(workspaceId)
+      .all(),
+    env.DB.prepare(
+      "SELECT * FROM approval_requests WHERE workspace_id = ? ORDER BY requested_at DESC LIMIT 100",
+    )
+      .bind(workspaceId)
+      .all(),
+    env.DB.prepare(
+      "SELECT * FROM run_events WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 100",
+    )
+      .bind(workspaceId)
+      .all(),
+    env.DB.prepare(
+      "SELECT * FROM connector_installations WHERE workspace_id = ?",
+    )
+      .bind(workspaceId)
+      .all(),
+  ]);
+  const runs = runRows.results.map((row) => rowToRun(row));
+  const approvals = approvalRows.results.map((row) => rowToApproval(row));
+  const installed = new Map(
+    connectorRows.results.map((row) => [String(row.connector_id), row]),
+  );
+  const connectors = connectorDefaults.map((base) => {
+    const row = installed.get(base.id);
+    return row
+      ? {
+          ...base,
+          status: row.status as Connector["status"],
+          lastSyncAt: row.last_sync_at ? String(row.last_sync_at) : null,
+          healthMessage: String(row.health_message),
+        }
+      : base;
+  });
+  const activity: ActivityEvent[] = eventRows.results.map((row) => ({
+    id: String(row.id),
+    createdAt: String(row.created_at),
+    actor: row.actor as ActivityEvent["actor"],
+    kind: String(row.kind),
+    title: String(row.title),
+    detail: String(row.detail),
+    status: row.status as ActivityEvent["status"],
+  }));
   return dashboardSnapshotSchema.parse({
     workspaceId,
     workspaceName,
     autonomyMode: "approval_required",
-    metrics: metricValues(),
-    approvals: [...approvals].sort((a, b) =>
-      b.requestedAt.localeCompare(a.requestedAt),
-    ),
+    metrics: metrics(runs, approvals),
+    approvals,
     connectors,
-    runs: [...runs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    activity: [...activity].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    ),
+    runs,
+    activity,
     generatedAt: new Date().toISOString(),
   });
 }
 
-export function decideApproval(
+export async function launchGtmRun(
+  env: ControlPlaneEnv = {},
+  input: GtmRunRequest,
+): Promise<{ run: GtmRun; workflowInstanceId: string | null }> {
+  const parsed = gtmRunRequestSchema.parse(input);
+  const now = new Date().toISOString();
+  const runId = crypto.randomUUID();
+  const hostname = new URL(parsed.targetUrl).hostname.replace(/^www\./, "");
+  const name = parsed.name || `${hostname} autonomous GTM employee`;
+  const goal =
+    parsed.goal ||
+    "Find the most likely business customers, prepare grounded outreach, and ask me only for consequential approvals.";
+  const run: GtmRun = {
+    id: runId,
+    workspaceId,
+    name,
+    goal,
+    targetUrl: parsed.targetUrl,
+    status: env.GTM_EMPLOYEE_WORKFLOW ? "queued" : "running",
+    stage: "understand",
+    progress: 5,
+    approvalId: null,
+    workflowInstanceId: runId,
+    audienceSummary: null,
+    selectedAccountCount: 0,
+    selectedContactCount: 0,
+    lastBlocker: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (env.DB) {
+    await initialize(env.DB);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO gtm_runs (id, workspace_id, workflow_instance_id, name, goal, target_url, status, stage, progress, approval_id, audience_summary, selected_account_count, selected_contact_count, last_blocker, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, NULL, ?, ?)",
+      ).bind(
+        runId,
+        workspaceId,
+        runId,
+        name,
+        goal,
+        parsed.targetUrl,
+        run.status,
+        run.stage,
+        run.progress,
+        now,
+        now,
+      ),
+      env.DB.prepare(
+        "INSERT INTO run_events (id, workspace_id, run_id, actor, kind, title, detail, status, created_at) VALUES (?, ?, ?, 'agent', 'run_created', 'Autonomous GTM employee started', ?, 'info', ?)",
+      ).bind(
+        crypto.randomUUID(),
+        workspaceId,
+        runId,
+        `Hytrax will infer the audience and select prospects from ${parsed.targetUrl}; no manual target list is required.`,
+        now,
+      ),
+    ]);
+  } else {
+    memory.runs.unshift(run);
+    memory.activity.unshift({
+      id: crypto.randomUUID(),
+      createdAt: now,
+      actor: "agent",
+      kind: "run_created",
+      title: "Autonomous GTM employee started",
+      detail:
+        "The employee will infer the audience and choose prospects before asking for approval.",
+      status: "info",
+    });
+  }
+  if (env.GTM_EMPLOYEE_WORKFLOW) {
+    await env.GTM_EMPLOYEE_WORKFLOW.create({
+      id: runId,
+      params: { runId, workspaceId, targetUrl: parsed.targetUrl, name, goal },
+    });
+  }
+  return { run, workflowInstanceId: env.GTM_EMPLOYEE_WORKFLOW ? runId : null };
+}
+
+export async function decideApproval(
+  env: ControlPlaneEnv = {},
   approvalId: string,
   input: unknown,
-): { approval: ApprovalRequest; run?: GtmRun } {
+): Promise<{
+  approval: ApprovalRequest;
+  run?: GtmRun;
+  workflowStatus?: string;
+}> {
   const decision = approvalDecisionRequestSchema.parse(input);
-  const approval = approvals.find((candidate) => candidate.id === approvalId);
-  if (!approval) throw new Error("Approval request not found");
-  if (approval.status !== "pending") {
-    throw new Error(`Approval is already ${approval.status}`);
+  if (!env.DB) {
+    const approval = memory.approvals.find((item) => item.id === approvalId);
+    if (!approval) throw new Error("Approval request not found");
+    approval.status =
+      decision.decision === "approve"
+        ? "approved"
+        : decision.decision === "reject"
+          ? "rejected"
+          : "cancelled";
+    approval.decisionNote = decision.note || null;
+    return { approval };
   }
-  approval.status =
+  const row = await env.DB.prepare(
+    "SELECT a.*, r.workflow_instance_id FROM approval_requests a LEFT JOIN gtm_runs r ON r.id = a.run_id WHERE a.id = ?",
+  )
+    .bind(approvalId)
+    .first<Record<string, unknown>>();
+  if (!row) throw new Error("Approval request not found");
+  if (row.status !== "pending")
+    throw new Error(`Approval is already ${String(row.status)}`);
+  const status =
     decision.decision === "approve"
       ? "approved"
       : decision.decision === "reject"
         ? "rejected"
         : "cancelled";
-  approval.decisionNote = decision.note || null;
-
-  const relatedRun = runs.find((run) => run.approvalId === approval.id);
-  if (relatedRun) {
-    relatedRun.updatedAt = new Date().toISOString();
-    if (approval.status === "approved") {
-      relatedRun.status = "completed";
-      relatedRun.stage = "done";
-      relatedRun.progress = 100;
-      relatedRun.approvalId = null;
-      activity.unshift({
-        id: crypto.randomUUID(),
-        createdAt: relatedRun.updatedAt,
-        actor: "human",
-        kind: "approval_granted",
-        title: "Campaign plan approved",
-        detail:
-          "The agent completed the dry-run execution plan. Sending remains gated until the configured connector is authenticated.",
-        status: "success",
-      });
-    } else {
-      relatedRun.status = "cancelled";
-      relatedRun.stage = "done";
-      relatedRun.progress = 100;
-      activity.unshift({
-        id: crypto.randomUUID(),
-        createdAt: relatedRun.updatedAt,
-        actor: "human",
-        kind: "approval_rejected",
-        title: "Campaign plan rejected",
-        detail:
-          decision.note || "The run was stopped before any connector action.",
-        status: "blocked",
-      });
-    }
-  }
-  return { approval, run: relatedRun };
-}
-
-export function launchGtmRun(input: GtmRunRequest): {
-  run: GtmRun;
-  approval: ApprovalRequest;
-} {
-  const parsed = gtmRunRequestSchema.parse(input);
   const now = new Date().toISOString();
-  const runId = crypto.randomUUID();
-  const approvalId = crypto.randomUUID();
-  const run: GtmRun = {
-    id: runId,
-    workspaceId,
-    name: parsed.name,
-    goal: parsed.goal,
-    targetUrl: parsed.targetUrl,
-    status: "waiting_approval",
-    stage: "approval",
-    progress: 68,
-    approvalId,
-    createdAt: now,
-    updatedAt: now,
-  };
-  const approval: ApprovalRequest = {
-    id: approvalId,
-    workspaceId,
-    kind: "campaign_launch",
-    title: `Approve ${parsed.name}`,
-    summary:
-      "The agent will research the public target, score candidates, and prepare drafts. Sending and CRM writes remain approval-gated.",
-    risk: "high",
-    status: "pending",
-    requestedBy: "Signal agent",
-    requestedAt: now,
-    expiresAt: iso(7 * 24 * 60),
-    requiredRole: "reviewer",
-    connectorId: "gmail",
-    actionPreview:
-      "Research → score → draft → wait for approval → execute only approved connector actions",
-    evidenceCount: 0,
-    decisionNote: null,
-  };
-  runs.unshift(run);
-  approvals.unshift(approval);
-  activity.unshift({
-    id: crypto.randomUUID(),
-    createdAt: now,
-    actor: "agent",
-    kind: "run_created",
-    title: "New GTM mission queued",
-    detail: `${parsed.name} is waiting at the approval boundary before outbound execution.`,
-    status: "warning",
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE approval_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(status, decision.note || null, now, approvalId),
+    env.DB.prepare(
+      "INSERT INTO run_events (id, workspace_id, run_id, actor, kind, title, detail, status, created_at) VALUES (?, ?, ?, 'human', ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      workspaceId,
+      row.run_id,
+      status === "approved" ? "approval_granted" : "approval_rejected",
+      status === "approved" ? "Action approved" : "Action stopped",
+      decision.note || `The operator ${status} the proposed action.`,
+      status === "approved" ? "success" : "blocked",
+      now,
+    ),
+  ]);
+  let workflowStatus: string | undefined;
+  const instanceId = row.workflow_instance_id
+    ? String(row.workflow_instance_id)
+    : null;
+  if (instanceId && env.GTM_EMPLOYEE_WORKFLOW) {
+    const instance = await env.GTM_EMPLOYEE_WORKFLOW.get(instanceId);
+    await instance.sendEvent({
+      type: "approval-decision",
+      payload: { approvalId, decision: status, note: decision.note },
+    });
+    workflowStatus = (await instance.status()).status;
+  }
+  const approval = rowToApproval({
+    ...row,
+    status,
+    decision_note: decision.note || null,
   });
-  return { run, approval };
+  const runRow = row.run_id
+    ? await env.DB.prepare("SELECT * FROM gtm_runs WHERE id = ?")
+        .bind(row.run_id)
+        .first<Record<string, unknown>>()
+    : null;
+  return {
+    approval,
+    run: runRow ? rowToRun(runRow) : undefined,
+    workflowStatus,
+  };
 }
 
-export async function authorizeConnector(connectorId: string) {
-  const connector = connectors.find((item) => item.id === connectorId);
+export async function ingestInboundReply(
+  env: ControlPlaneEnv,
+  input: {
+    recipientEmail: string;
+    recipientName?: string;
+    recipientCompany: string;
+    replyText: string;
+    senderName: string;
+    senderCompany: string;
+    runId?: string;
+    providerMessageId?: string;
+  },
+  triage: {
+    replyId: string;
+    intent: string;
+    recommendedAction: string;
+    unsubscribeDetected: boolean;
+    suggestedReply: string | null;
+    requiresHumanReview: boolean;
+  },
+): Promise<{ triage: typeof triage; approvalId: string | null }> {
+  if (!env.DB) return { triage, approvalId: null };
+  await initialize(env.DB);
+  const now = new Date().toISOString();
+  const runId = input.runId || null;
+  const messageId = crypto.randomUUID();
+  const statements = [
+    env.DB.prepare(
+      "INSERT INTO messages (id, workspace_id, run_id, connector_id, direction, recipient, subject, body, status, provider_message_id, created_at, updated_at) VALUES (?, ?, ?, 'gmail', 'inbound', ?, 'Inbound reply', ?, 'received', ?, ?, ?)",
+    ).bind(
+      messageId,
+      workspaceId,
+      runId,
+      input.recipientEmail,
+      input.replyText,
+      input.providerMessageId || null,
+      now,
+      now,
+    ),
+    env.DB.prepare(
+      "INSERT INTO run_events (id, workspace_id, run_id, actor, kind, title, detail, status, created_at) VALUES (?, ?, ?, 'connector', 'reply_received', 'Inbound reply classified', ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      workspaceId,
+      runId,
+      `${input.recipientEmail}: ${triage.intent} → ${triage.recommendedAction}`,
+      triage.unsubscribeDetected ? "blocked" : "info",
+      now,
+    ),
+  ];
+  let approvalId: string | null = null;
+  if (triage.unsubscribeDetected) {
+    statements.push(
+      env.DB.prepare(
+        "INSERT OR REPLACE INTO suppressions (workspace_id, contact_value, reason, created_at) VALUES (?, ?, 'recipient_opt_out', ?)",
+      ).bind(workspaceId, input.recipientEmail.toLowerCase(), now),
+    );
+  } else if (triage.suggestedReply && triage.requiresHumanReview) {
+    approvalId = crypto.randomUUID();
+    statements.push(
+      env.DB.prepare(
+        "INSERT INTO approval_requests (id, workspace_id, run_id, kind, title, summary, risk, status, requested_by, requested_at, expires_at, required_role, connector_id, action_preview, evidence_count, packet_json) VALUES (?, ?, ?, 'message_send', ?, ?, 'high', 'pending', 'Reply agent', ?, ?, 'reviewer', 'gmail', 'Send one grounded reply · no follow-up until provider receipt', 1, ?)",
+      ).bind(
+        approvalId,
+        workspaceId,
+        runId,
+        `Approve reply to ${input.recipientCompany}`,
+        `Hytrax classified the response as ${triage.intent} and prepared the next reply.`,
+        now,
+        iso(24 * 60),
+        JSON.stringify({
+          audience: `Existing conversation with ${input.recipientCompany}`,
+          whyNow: [`Inbound intent: ${triage.intent}`],
+          targetRoles: [],
+          regions: [],
+          selectedAccounts: [],
+          subject: "Re: prior conversation",
+          messagePreview: triage.suggestedReply,
+          followUpCount: 0,
+          plannedActions: ["Send this reply through the connected mailbox"],
+          blockedActions: ["No automatic send", "No reply after opt-out"],
+          discoveryProvider: "inbound mailbox webhook",
+        }),
+      ),
+    );
+  }
+  await env.DB.batch(statements);
+  return { triage, approvalId };
+}
+
+export async function authorizeConnector(
+  env: ControlPlaneEnv,
+  connectorId: string,
+) {
+  const connector = connectorDefaults.find((item) => item.id === connectorId);
   if (!connector) throw new Error("Connector not found");
   const adapter = registry.create(connectorId);
   const authorization = await adapter.authorize?.();
-  activity.unshift({
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
-    actor: "human",
-    kind: "connector_auth_requested",
-    title: `${connector.name} authorization started`,
-    detail:
-      "The connector remains blocked until OAuth completes and a health check passes.",
-    status: "warning",
-  });
+  if (env.DB) {
+    await initialize(env.DB);
+    await env.DB.prepare(
+      "INSERT INTO run_events (id, workspace_id, actor, kind, title, detail, status, created_at) VALUES (?, ?, 'human', 'connector_auth_requested', ?, 'OAuth must complete and health must pass before execution.', 'warning', ?)",
+    )
+      .bind(
+        crypto.randomUUID(),
+        workspaceId,
+        `${connector.name} authorization requested`,
+        new Date().toISOString(),
+      )
+      .run();
+  }
   return {
     connector,
     status: "authorization_required" as const,
@@ -363,10 +559,131 @@ export async function authorizeConnector(connectorId: string) {
   };
 }
 
-export function getConnectors(): Connector[] {
-  return [...connectors];
+export async function getConnectors(
+  env: ControlPlaneEnv,
+): Promise<Connector[]> {
+  return (await getDashboard(env)).connectors;
 }
 
-export function getApprovals(): ApprovalRequest[] {
-  return [...approvals];
+export async function getApprovals(
+  env: ControlPlaneEnv,
+): Promise<ApprovalRequest[]> {
+  return (await getDashboard(env)).approvals;
+}
+
+export async function persistApprovalPacket(
+  db: D1Database,
+  input: {
+    runId: string;
+    plan: AutonomousGtmPlan;
+    matches: ProspectMatch[];
+    discoveryProvider: string;
+  },
+): Promise<string> {
+  const approvalId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const contacts = input.matches.reduce(
+    (total, match) => total + match.contactPoints.length,
+    0,
+  );
+  const packet: NonNullable<ApprovalRequest["packet"]> = {
+    audience: input.plan.audience,
+    whyNow: input.plan.whyNow,
+    targetRoles: input.plan.icp.targetRoles,
+    regions: input.plan.icp.regions,
+    selectedAccounts: input.matches.slice(0, 12).map((match) => ({
+      companyName: match.companyName || new URL(match.companyUrl).hostname,
+      companyUrl: match.companyUrl,
+      fitScore: match.fitScore,
+      fitReasons: match.fitReasons,
+      contactCount: match.contactPoints.length,
+    })),
+    subject: input.plan.subject,
+    messagePreview: input.plan.messagePreview,
+    followUpCount: 2,
+    plannedActions: [
+      "Create evidence-grounded drafts",
+      "Send only through an authenticated mailbox",
+      "Monitor replies and stop on opt-out",
+      "Ask again before any materially changed action",
+    ],
+    blockedActions: [
+      "No private-profile scraping",
+      "No unverifiable personal data",
+      "No send without mailbox OAuth",
+      "No voice or social posting",
+    ],
+    discoveryProvider: input.discoveryProvider,
+  };
+  const evidenceCount = input.matches.reduce(
+    (total, match) =>
+      total +
+      match.site.evidence.length +
+      match.contactPoints.reduce(
+        (count, contact) => count + contact.evidence.length,
+        0,
+      ),
+    0,
+  );
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO approval_requests (id, workspace_id, run_id, kind, title, summary, risk, status, requested_by, requested_at, expires_at, required_role, connector_id, action_preview, evidence_count, packet_json) VALUES (?, ?, ?, 'campaign_launch', ?, ?, 'high', 'pending', 'Autonomous GTM employee', ?, ?, 'reviewer', 'gmail', ?, ?, ?)",
+      )
+      .bind(
+        approvalId,
+        workspaceId,
+        input.runId,
+        `Approve ${input.matches.length} selected accounts and outreach plan`,
+        `Hytrax inferred the audience, researched public evidence, chose ${input.matches.length} accounts, found ${contacts} public business contact points, and prepared the sequence.`,
+        now,
+        iso(7 * 24 * 60),
+        `${input.matches.length} accounts · ${contacts} contacts · 1 first-touch · 2 follow-ups`,
+        evidenceCount,
+        JSON.stringify(packet),
+      ),
+    db
+      .prepare(
+        "UPDATE gtm_runs SET status = 'waiting_approval', stage = 'approval', progress = 70, approval_id = ?, audience_summary = ?, selected_account_count = ?, selected_contact_count = ?, last_blocker = NULL, updated_at = ? WHERE id = ?",
+      )
+      .bind(
+        approvalId,
+        input.plan.audience,
+        input.matches.length,
+        contacts,
+        now,
+        input.runId,
+      ),
+    db
+      .prepare(
+        "INSERT INTO run_events (id, workspace_id, run_id, actor, kind, title, detail, status, created_at) VALUES (?, ?, ?, 'agent', 'approval_requested', 'Research complete — your decision is ready', ?, 'warning', ?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        workspaceId,
+        input.runId,
+        `${input.matches.length} accounts selected autonomously from ${input.discoveryProvider}. Review the evidence and approve or reject the complete next action.`,
+        now,
+      ),
+  ]);
+  for (const match of input.matches.slice(0, 25)) {
+    await db
+      .prepare(
+        "INSERT INTO prospects (id, workspace_id, run_id, company_name, company_url, fit_score, fit_reasons_json, contact_points_json, evidence_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        workspaceId,
+        input.runId,
+        match.companyName || new URL(match.companyUrl).hostname,
+        match.companyUrl,
+        match.fitScore,
+        JSON.stringify(match.fitReasons),
+        JSON.stringify(match.contactPoints),
+        JSON.stringify(match.site.evidence),
+        now,
+      )
+      .run();
+  }
+  return approvalId;
 }

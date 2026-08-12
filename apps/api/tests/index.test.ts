@@ -28,11 +28,10 @@ describe("api", () => {
         autonomyMode: "approval_required",
       },
     });
-    expect(payload.data.approvals.length).toBeGreaterThan(0);
     expect(payload.data.connectors.length).toBeGreaterThan(0);
   });
 
-  it("records a human approval decision without sending", async () => {
+  it("does not invent an approval that does not exist", async () => {
     const response = await app.request(
       "http://localhost/v1/approvals/approval-rehai-launch/decision",
       {
@@ -44,32 +43,27 @@ describe("api", () => {
         }),
       },
     );
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(500);
     expect(await response.json()).toMatchObject({
-      ok: true,
-      data: {
-        approval: { status: "approved" },
-        run: { status: "completed" },
-      },
+      ok: false,
+      error: "request_failed",
     });
   });
 
-  it("queues a new mission at the approval boundary", async () => {
+  it("starts an autonomous mission from only a website", async () => {
     const response = await app.request("http://localhost/v1/runs/gtm", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         targetUrl: "https://example.com",
-        name: "Example signal sweep",
-        goal: "Prepare an evidence-backed review queue.",
       }),
     });
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({
       ok: true,
       data: {
-        run: { status: "waiting_approval", stage: "approval" },
-        approval: { status: "pending", kind: "campaign_launch" },
+        run: { status: "running", stage: "understand" },
+        workflowInstanceId: null,
       },
     });
   });
@@ -124,6 +118,31 @@ describe("api", () => {
     expect(await response.json()).toMatchObject({
       ok: true,
       data: { intent: "unsubscribe", recommendedAction: "suppress" },
+    });
+  });
+
+  it("accepts an inbound reply webhook without auto-sending", async () => {
+    const response = await app.request(
+      "http://localhost/v1/webhooks/email/reply",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          recipientEmail: "buyer@acme.example",
+          recipientCompany: "Acme",
+          replyText: "Can you share how the pilot works?",
+          senderName: "Manoj",
+          senderCompany: "Hytrax",
+        }),
+      },
+    );
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      data: {
+        triage: { intent: "question", recommendedAction: "reply" },
+        approvalId: null,
+      },
     });
   });
 

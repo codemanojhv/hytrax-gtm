@@ -1,13 +1,9 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "hytrax-gtm-web-dev",
-  "main": ".open-next/worker.js",
+  "pages_build_output_dir": "out",
   "compatibility_date": "2026-08-10",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": {
-    "binding": "ASSETS",
-    "directory": ".open-next/assets",
-  },
   "observability": {
     "enabled": true,
   },

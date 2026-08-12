@@ -48,9 +48,6 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
-      '@cloudflare/workers-types':
-        specifier: ^5.20260811.1
-        version: 5.20260811.1
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.1
@@ -3581,7 +3578,8 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20260804.1':
     optional: true
 
-  '@cloudflare/workers-types@5.20260811.1': {}
+  '@cloudflare/workers-types@5.20260811.1':
+    optional: true
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
