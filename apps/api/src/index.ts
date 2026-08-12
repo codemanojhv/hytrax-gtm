@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { zValidator } from "@hono/zod-validator";
 import {
+  approvalDecisionRequestSchema,
+  gtmRunRequestSchema,
   httpUrlSchema,
   intelligenceRequestSchema,
   outreachDraftRequestSchema,
@@ -15,6 +17,14 @@ import {
   runSiteIntelligence,
   runSiteIntelligenceFromHtml,
 } from "@hytrax/graph";
+import {
+  authorizeConnector,
+  decideApproval,
+  getApprovals,
+  getConnectors,
+  getDashboard,
+  launchGtmRun,
+} from "./control-plane.js";
 import { SiteIntelligenceWorkflow } from "./workflows.js";
 
 type Bindings = {
@@ -58,9 +68,50 @@ app.get("/v1", (context) =>
       "prospect-research",
       "outreach-drafting",
       "reply-triage",
+      "approval-control-plane",
+      "pluggable-connectors",
+      "gtm-dashboard",
     ],
   }),
 );
+
+app.get("/v1/dashboard", (context) =>
+  context.json({ ok: true, data: getDashboard() }, 200),
+);
+
+app.get("/v1/connectors", (context) =>
+  context.json({ ok: true, data: getConnectors() }, 200),
+);
+
+app.get("/v1/approvals", (context) =>
+  context.json({ ok: true, data: getApprovals() }, 200),
+);
+
+app.post(
+  "/v1/approvals/:id/decision",
+  zValidator("json", approvalDecisionRequestSchema),
+  async (context) => {
+    const result = decideApproval(
+      context.req.param("id"),
+      context.req.valid("json"),
+    );
+    return context.json({ ok: true, data: result }, 200);
+  },
+);
+
+app.post(
+  "/v1/runs/gtm",
+  zValidator("json", gtmRunRequestSchema),
+  async (context) => {
+    const result = launchGtmRun(context.req.valid("json"));
+    return context.json({ ok: true, data: result }, 202);
+  },
+);
+
+app.post("/v1/connectors/:id/authorize", async (context) => {
+  const result = await authorizeConnector(context.req.param("id"));
+  return context.json({ ok: true, data: result }, 200);
+});
 
 app.post(
   "/v1/intelligence",

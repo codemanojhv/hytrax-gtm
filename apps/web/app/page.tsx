@@ -1,28 +1,133 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
+  ActivityEvent,
+  ApprovalRequest,
+  Connector,
+  DashboardSnapshot,
+  GtmRun,
   OutreachDraft,
   ProspectResearch,
   SiteIntelligence,
 } from "@hytrax/contracts";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
+const apiUrl =
+  process.env.NEXT_PUBLIC_API_URL ??
+  (typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "http://localhost:8787"
+    : "https://hytrax-gtm-api-dev.manojhv13.workers.dev");
+
+type ApiEnvelope<T> = {
+  ok: boolean;
+  data?: T;
+  message?: string;
+};
+
+const navItems = [
+  { id: "command", label: "Command center", glyph: "⌁" },
+  { id: "approvals", label: "Approval queue", glyph: "✓" },
+  { id: "research", label: "Research lab", glyph: "◌" },
+  { id: "connectors", label: "Connectors", glyph: "⟐" },
+  { id: "activity", label: "Activity log", glyph: "↗" },
+] as const;
+
+type ViewId = (typeof navItems)[number]["id"];
+
+const fallbackDashboard: DashboardSnapshot = {
+  workspaceId: "demo-workspace",
+  workspaceName: "Hytrax GTM / Rehai",
+  autonomyMode: "approval_required",
+  metrics: [
+    {
+      key: "accounts",
+      label: "Accounts researched",
+      value: "—",
+      detail: "Connect the API to load live data",
+      tone: "lime",
+    },
+    {
+      key: "qualified",
+      label: "High-fit accounts",
+      value: "—",
+      detail: "Evidence scoring is ready",
+      tone: "blue",
+    },
+    {
+      key: "approvals",
+      label: "Waiting for approval",
+      value: "—",
+      detail: "Nothing sends automatically",
+      tone: "amber",
+    },
+    {
+      key: "reply",
+      label: "Positive reply rate",
+      value: "—",
+      detail: "Metrics appear after a connected run",
+      tone: "rose",
+    },
+  ],
+  approvals: [],
+  connectors: [],
+  runs: [],
+  activity: [],
+  generatedAt: new Date().toISOString(),
+};
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
+function statusLabel(value: string): string {
+  return value.replaceAll("_", " ");
+}
+
+function withoutWww(value: string): string | null {
+  try {
+    const parsed = new URL(value);
+    if (!parsed.hostname.toLowerCase().startsWith("www.")) return null;
+    parsed.hostname = parsed.hostname.slice(4);
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 export default function HomePage() {
-  const [url, setUrl] = useState("");
-  const [result, setResult] = useState<SiteIntelligence | null>(null);
+  const [view, setView] = useState<ViewId>("command");
+  const [dashboard, setDashboard] =
+    useState<DashboardSnapshot>(fallbackDashboard);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [siteUrl, setSiteUrl] = useState("");
+  const [siteResult, setSiteResult] = useState<SiteIntelligence | null>(null);
+  const [uploadSourceUrl, setUploadSourceUrl] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [research, setResearch] = useState<ProspectResearch | null>(null);
   const [draft, setDraft] = useState<OutreachDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [researching, setResearching] = useState(false);
-  const [drafting, setDrafting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [candidateUrls, setCandidateUrls] = useState("");
   const [icpKeywords, setIcpKeywords] = useState("");
-  const [uploadSourceUrl, setUploadSourceUrl] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [recipientFirstName, setRecipientFirstName] = useState("");
   const [recipientCompany, setRecipientCompany] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
@@ -30,6 +135,51 @@ export default function HomePage() {
   const [senderCompany, setSenderCompany] = useState("");
   const [offer, setOffer] = useState("");
   const [callToAction, setCallToAction] = useState("");
+  const [missionName, setMissionName] = useState("Rehai signal sweep");
+  const [missionUrl, setMissionUrl] = useState("https://rehai.rarestar.studio");
+  const [missionGoal, setMissionGoal] = useState(
+    "Find high-fit rehabilitation partners and prepare grounded first-touch drafts.",
+  );
+
+  const pendingApprovals = useMemo(
+    () =>
+      dashboard.approvals.filter((approval) => approval.status === "pending"),
+    [dashboard.approvals],
+  );
+  const activeRun = dashboard.runs.find(
+    (run) => run.status === "waiting_approval" || run.status === "running",
+  );
+
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(`${apiUrl}${path}`, init);
+    const payload = (await response.json()) as ApiEnvelope<T>;
+    if (!response.ok || !payload.ok || payload.data === undefined) {
+      throw new Error(payload.message ?? `Request failed (${response.status})`);
+    }
+    return payload.data;
+  }
+
+  async function loadDashboard(showError = false) {
+    setDashboardLoading(true);
+    try {
+      const next = await request<DashboardSnapshot>("/v1/dashboard");
+      setDashboard(next);
+    } catch (caught) {
+      if (showError) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "The dashboard could not be refreshed.",
+        );
+      }
+    } finally {
+      setDashboardLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadDashboard();
+  }, []);
 
   function splitValues(value: string): string[] {
     return value
@@ -42,26 +192,35 @@ export default function HomePage() {
     event.preventDefault();
     setLoading(true);
     setError(null);
-    setResult(null);
+    setSiteResult(null);
     try {
-      const response = await fetch(`${apiUrl}/v1/intelligence`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url, maxPages: 1 }),
-      });
-      const payload = (await response.json()) as {
-        ok: boolean;
-        data?: SiteIntelligence;
-        message?: string;
-      };
-      if (!response.ok || !payload.ok || !payload.data)
-        throw new Error(payload.message ?? "The intelligence run failed");
-      setResult(payload.data);
+      const requestSite = (url: string) =>
+        request<SiteIntelligence>("/v1/intelligence", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url, maxPages: 1 }),
+        });
+      let data: SiteIntelligence;
+      let usedAlternate = false;
+      try {
+        data = await requestSite(siteUrl);
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : "";
+        const alternate = withoutWww(siteUrl);
+        if (!alternate || !/530|resolve|origin/i.test(message)) throw caught;
+        data = await requestSite(alternate);
+        usedAlternate = true;
+        setToast(`The www alias did not resolve; read ${alternate} instead.`);
+      }
+      setSiteResult(data);
+      if (!usedAlternate) {
+        setToast("Evidence captured. The agent can now use this source.");
+      }
     } catch (caught) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "The intelligence run failed",
+          : "The intelligence run failed.",
       );
     } finally {
       setLoading(false);
@@ -74,7 +233,7 @@ export default function HomePage() {
     setError(null);
     setResearch(null);
     try {
-      const response = await fetch(`${apiUrl}/v1/research/prospects`, {
+      const data = await request<ProspectResearch>("/v1/research/prospects", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -82,53 +241,41 @@ export default function HomePage() {
           icp: { keywords: splitValues(icpKeywords) },
         }),
       });
-      const payload = (await response.json()) as {
-        ok: boolean;
-        data?: ProspectResearch;
-        message?: string;
-      };
-      if (!response.ok || !payload.ok || !payload.data)
-        throw new Error(payload.message ?? "The research run failed");
-      setResearch(payload.data);
+      setResearch(data);
+      setToast(`${data.matches.length} evidence-backed matches returned.`);
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "The research run failed",
+        caught instanceof Error ? caught.message : "The research run failed.",
       );
     } finally {
       setResearching(false);
     }
   }
 
-  async function uploadHtml(event: React.FormEvent<HTMLFormElement>) {
+  async function analyzeUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!uploadFile) {
-      setError("Choose one HTML file first.");
+      setError("Choose an HTML export before importing it.");
       return;
     }
     setUploading(true);
     setError(null);
-    setResult(null);
+    setSiteResult(null);
     try {
       const form = new FormData();
-      form.append("url", uploadSourceUrl || url);
-      form.append("file", uploadFile);
-      const response = await fetch(`${apiUrl}/v1/intelligence/upload`, {
+      form.set("url", uploadSourceUrl);
+      form.set("file", uploadFile);
+      const data = await request<SiteIntelligence>("/v1/intelligence/upload", {
         method: "POST",
         body: form,
       });
-      const payload = (await response.json()) as {
-        ok: boolean;
-        data?: SiteIntelligence;
-        message?: string;
-      };
-      if (!response.ok || !payload.ok || !payload.data)
-        throw new Error(payload.message ?? "The upload could not be analyzed");
-      setResult(payload.data);
+      setSiteResult(data);
+      setToast("HTML evidence captured. The upload was processed in memory.");
     } catch (caught) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "The upload could not be analyzed",
+          : "The HTML upload could not be processed.",
       );
     } finally {
       setUploading(false);
@@ -141,7 +288,7 @@ export default function HomePage() {
     setError(null);
     setDraft(null);
     try {
-      const response = await fetch(`${apiUrl}/v1/outreach/drafts`, {
+      const data = await request<OutreachDraft>("/v1/outreach/drafts", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -157,320 +304,853 @@ export default function HomePage() {
           senderName,
           senderCompany,
           offer,
-          proofPoints: result?.headings.slice(0, 3) ?? [],
+          proofPoints: siteResult?.headings.slice(0, 3) ?? [],
           callToAction,
           campaignApproved: false,
           senderVerified: false,
-          evidence: result?.evidence ?? [],
+          evidence: siteResult?.evidence ?? [],
         }),
       });
-      const payload = (await response.json()) as {
-        ok: boolean;
-        data?: OutreachDraft;
-        message?: string;
-      };
-      if (!response.ok || !payload.ok || !payload.data)
-        throw new Error(payload.message ?? "The draft could not be created");
-      setDraft(payload.data);
+      setDraft(data);
+      setToast(`Draft created in ${data.status} mode. Nothing was sent.`);
     } catch (caught) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "The draft could not be created",
+          : "The draft could not be created.",
       );
     } finally {
       setDrafting(false);
     }
   }
 
+  async function launchMission(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await request<{ run: GtmRun; approval: ApprovalRequest }>(
+        "/v1/runs/gtm",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            targetUrl: missionUrl,
+            name: missionName,
+            goal: missionGoal,
+          }),
+        },
+      );
+      await loadDashboard(true);
+      setToast(
+        "Mission queued. The agent is waiting at the approval boundary.",
+      );
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "The mission could not start.",
+      );
+    }
+  }
+
+  async function decide(approvalId: string, decision: "approve" | "reject") {
+    setError(null);
+    try {
+      await request(`/v1/approvals/${approvalId}/decision`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          note:
+            decision === "approve"
+              ? "Approved from the Hytrax command center."
+              : "Rejected from the Hytrax command center.",
+        }),
+      });
+      await loadDashboard(true);
+      setToast(
+        decision === "approve" ? "Approval recorded." : "Run stopped safely.",
+      );
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "The approval could not be recorded.",
+      );
+    }
+  }
+
+  async function authorize(connector: Connector) {
+    setError(null);
+    try {
+      await request(`/v1/connectors/${connector.id}/authorize`, {
+        method: "POST",
+      });
+      setToast(
+        `${connector.name} is ready for OAuth setup. No credentials are stored here.`,
+      );
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Connector setup could not start.",
+      );
+    }
+  }
+
   return (
-    <main className="shell">
-      <nav className="nav">
-        <span className="brand">
-          HYTRAX <i>GTM</i>
-        </span>
-        <span className="nav-note">
-          Company intelligence, grounded in evidence
-        </span>
-      </nav>
+    <main className="app-shell">
+      <header className="topbar">
+        <button className="brand-lockup" onClick={() => setView("command")}>
+          <span className="brand-mark">H</span>
+          <span>
+            HYTRAX <i>GTM</i>
+          </span>
+        </button>
+        <div className="topbar-status">
+          <span className="status-dot" />
+          <span>Autonomy online</span>
+          <span className="topbar-divider" />
+          <span className="workspace-name">{dashboard.workspaceName}</span>
+          <span className="avatar">M</span>
+        </div>
+      </header>
 
-      <section className="hero">
-        <div className="eyebrow">FIRST VERTICAL SLICE · SITE INTELLIGENCE</div>
-        <h1>
-          Turn a website into a<br />
-          <em>reliable sales brief.</em>
-        </h1>
-        <p className="lede">
-          Enter a public company site. Hytrax extracts the language, signals,
-          and social presence that a future research agent can use—without
-          inventing facts.
-        </p>
+      <div className="app-layout">
+        <aside className="sidebar">
+          <div className="workspace-switcher">
+            <span className="workspace-icon">R</span>
+            <span>
+              <strong>Rehai workspace</strong>
+              <small>Founder-led GTM</small>
+            </span>
+            <span className="chevron">⌄</span>
+          </div>
 
-        <form onSubmit={analyzeSite} className="analyze-form">
-          <label htmlFor="site-url">Website URL</label>
-          <div className="input-row">
-            <input
-              id="site-url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://yourcompany.com"
-              type="url"
-              required
-            />
-            <button type="submit" disabled={loading}>
-              {loading ? "Reading…" : "Understand site"}
+          <p className="sidebar-label">Workspace</p>
+          <nav className="sidebar-nav" aria-label="Workspace navigation">
+            {navItems.map((item) => (
+              <button
+                className={view === item.id ? "nav-item active" : "nav-item"}
+                key={item.id}
+                onClick={() => setView(item.id)}
+              >
+                <span className="nav-glyph">{item.glyph}</span>
+                {item.label}
+                {item.id === "approvals" && pendingApprovals.length > 0 && (
+                  <span className="nav-count">{pendingApprovals.length}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="sidebar-spacer" />
+          <div className="guardrail-card">
+            <span className="guardrail-icon">◈</span>
+            <strong>Approval-first mode</strong>
+            <p>
+              Agents research and draft autonomously. External actions pause for
+              a human decision.
+            </p>
+            <button onClick={() => setView("approvals")}>
+              Review guardrails <span>↗</span>
             </button>
           </div>
-          <small>
-            Only public HTTP(S) pages are read in this local slice. No
-            credentials or browser cookies are used.
-          </small>
-        </form>
-        <form className="upload-strip" onSubmit={uploadHtml}>
-          <div>
-            <label htmlFor="website-file">Or upload an HTML export</label>
-            <input
-              id="website-file"
-              type="file"
-              accept=".html,.htm,.xhtml,text/html,application/xhtml+xml"
-              onChange={(event) =>
-                setUploadFile(event.target.files?.[0] ?? null)
-              }
-              required
-            />
+          <div className="sidebar-footer">
+            <span>v0.2 pilot</span>
+            <span>·</span>
+            <span>All systems nominal</span>
           </div>
-          <div>
-            <label htmlFor="upload-source-url">Original public URL</label>
-            <input
-              id="upload-source-url"
-              value={uploadSourceUrl}
-              onChange={(event) => setUploadSourceUrl(event.target.value)}
-              placeholder="https://yourcompany.com"
-              type="url"
-              required
-            />
-          </div>
-          <button type="submit" disabled={uploading}>
-            {uploading ? "Reading upload…" : "Understand upload"}
-          </button>
-          <small>
-            HTML only, max 5 MB. Uploaded bytes are not stored in this slice.
-          </small>
-        </form>
-      </section>
+        </aside>
 
-      {error && <div className="notice error">{error}</div>}
-
-      {result && (
-        <section className="result-grid">
-          <div className="result-main panel">
-            <div className="panel-kicker">COMPANY SIGNALS</div>
-            <h2>{result.title ?? result.canonicalUrl}</h2>
-            {result.description && (
-              <p className="description">{result.description}</p>
-            )}
-            <div className="signal-list">
-              {result.headings.map((heading) => (
-                <span key={heading} className="chip">
-                  {heading}
-                </span>
-              ))}
+        <section className="workspace-main">
+          <div className="main-header">
+            <div>
+              <p className="kicker">AUTONOMOUS REVENUE OPERATING SYSTEM</p>
+              <h1>
+                Signal in.
+                <br />
+                <em>Judgement at the edge.</em>
+              </h1>
+              <p className="header-copy">
+                Hytrax researches the market, assembles evidence, and prepares
+                the next move. Your team decides what leaves the system.
+              </p>
             </div>
-            <div className="text-preview">{result.textPreview}</div>
+            <div className="header-actions">
+              <button
+                className="ghost-button"
+                onClick={() => void loadDashboard(true)}
+              >
+                ↻ Refresh
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => setView("command")}
+              >
+                <span>＋</span> New mission
+              </button>
+            </div>
           </div>
-          <aside className="result-side panel">
-            <div className="panel-kicker">PUBLIC PRESENCE</div>
-            <p className="metric">
-              {result.socialProfiles.length}
-              <span> social profiles</span>
-            </p>
-            <ul className="link-list">
-              {result.socialProfiles.length === 0 && (
-                <li>No social links found on the page.</li>
-              )}
-              {result.socialProfiles.map((profile) => (
-                <li key={profile}>
-                  <a href={profile} target="_blank" rel="noreferrer">
-                    {new URL(profile).hostname}
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <p className="metric secondary-metric">
-              {result.contactPoints.length}
-              <span> public contact links</span>
-            </p>
-            {result.contactPoints.length > 0 && (
-              <ul className="link-list">
-                {result.contactPoints.map((contact) => (
-                  <li key={`${contact.type}:${contact.value}`}>
-                    {contact.type.replace("business_", "")}: {contact.value}
-                  </li>
+
+          <div className="metrics-row">
+            {dashboard.metrics.map((metric) => (
+              <article
+                className={`metric-card tone-${metric.tone}`}
+                key={metric.key}
+              >
+                <div className="metric-topline">
+                  <span>{metric.label}</span>
+                  <span className="metric-spark">↗</span>
+                </div>
+                <strong>{metric.value}</strong>
+                <small>{metric.detail}</small>
+              </article>
+            ))}
+          </div>
+
+          {error && (
+            <div className="notice error" role="alert">
+              <span>!</span>
+              <p>{error}</p>
+              <button onClick={() => setError(null)} aria-label="Dismiss error">
+                ×
+              </button>
+            </div>
+          )}
+
+          {view === "command" && (
+            <>
+              <section className="command-grid">
+                <form className="panel mission-panel" onSubmit={launchMission}>
+                  <div className="panel-heading">
+                    <div>
+                      <p className="kicker">MISSION CONTROL</p>
+                      <h2>Start a GTM mission.</h2>
+                    </div>
+                    <span className="live-pill">
+                      <span /> LIVE GRAPH
+                    </span>
+                  </div>
+                  <p className="panel-copy">
+                    One goal in. The agent researches, scores, drafts, and stops
+                    before any consequential connector action.
+                  </p>
+                  <div className="field-grid two-up">
+                    <label>
+                      Mission name
+                      <input
+                        value={missionName}
+                        onChange={(event) => setMissionName(event.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Target website
+                      <input
+                        value={missionUrl}
+                        onChange={(event) => setMissionUrl(event.target.value)}
+                        type="url"
+                        required
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Desired outcome
+                    <textarea
+                      value={missionGoal}
+                      onChange={(event) => setMissionGoal(event.target.value)}
+                      rows={2}
+                      required
+                    />
+                  </label>
+                  <div className="mission-footer">
+                    <span className="safe-note">
+                      <span>●</span> Research + drafting auto-run
+                    </span>
+                    <button className="primary-button" type="submit">
+                      Launch mission <span>↗</span>
+                    </button>
+                  </div>
+                </form>
+
+                <section className="panel run-panel">
+                  <div className="panel-heading compact">
+                    <div>
+                      <p className="kicker">CURRENT RUN</p>
+                      <h2>
+                        {activeRun ? activeRun.name : "No active mission"}
+                      </h2>
+                    </div>
+                    <span
+                      className={activeRun ? "run-state waiting" : "run-state"}
+                    >
+                      {activeRun ? statusLabel(activeRun.status) : "ready"}
+                    </span>
+                  </div>
+                  {activeRun ? (
+                    <>
+                      <div className="run-progress">
+                        <span style={{ width: `${activeRun.progress}%` }} />
+                      </div>
+                      <div className="run-stages">
+                        {[
+                          "understand",
+                          "research",
+                          "draft",
+                          "approval",
+                          "execute",
+                        ].map((stage, index) => (
+                          <div
+                            className={
+                              index < 4 ? "run-stage done" : "run-stage"
+                            }
+                            key={stage}
+                          >
+                            <span>{index < 4 ? "✓" : index + 1}</span>
+                            <small>{stage}</small>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="run-callout">
+                        <span>◉</span>
+                        <p>
+                          Agent paused for your review.{" "}
+                          <button onClick={() => setView("approvals")}>
+                            Open approval queue →
+                          </button>
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-state">
+                      <span>⌁</span>
+                      <p>
+                        Launch a mission to turn a public signal into an
+                        approval-ready next step.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              </section>
+
+              <section className="split-grid">
+                <section className="panel approvals-panel">
+                  <div className="panel-heading compact">
+                    <div>
+                      <p className="kicker">HUMAN CHECKPOINTS</p>
+                      <h2>
+                        Approval queue{" "}
+                        <span className="heading-count">
+                          {pendingApprovals.length}
+                        </span>
+                      </h2>
+                    </div>
+                    <button
+                      className="text-button"
+                      onClick={() => setView("approvals")}
+                    >
+                      View all ↗
+                    </button>
+                  </div>
+                  {pendingApprovals.slice(0, 2).map((approval) => (
+                    <ApprovalRow
+                      approval={approval}
+                      key={approval.id}
+                      onDecision={decide}
+                    />
+                  ))}
+                  {pendingApprovals.length === 0 && (
+                    <div className="empty-inline">
+                      No decisions are waiting. The system is clear.
+                    </div>
+                  )}
+                </section>
+                <section className="panel activity-panel">
+                  <div className="panel-heading compact">
+                    <div>
+                      <p className="kicker">TRACE</p>
+                      <h2>Agent activity</h2>
+                    </div>
+                    <button
+                      className="text-button"
+                      onClick={() => setView("activity")}
+                    >
+                      Full log ↗
+                    </button>
+                  </div>
+                  <ActivityList events={dashboard.activity.slice(0, 4)} />
+                </section>
+              </section>
+            </>
+          )}
+
+          {view === "approvals" && (
+            <section className="panel page-panel">
+              <PageHeading
+                eyebrow="HUMAN CHECKPOINTS"
+                title="Nothing consequential happens in the dark."
+                copy="Every campaign launch, message send, CRM write, and social action becomes a typed approval request with evidence, risk, and an explicit decision."
+              />
+              <div className="approval-list">
+                {dashboard.approvals.map((approval) => (
+                  <ApprovalRow
+                    approval={approval}
+                    key={approval.id}
+                    onDecision={decide}
+                    expanded
+                  />
                 ))}
-              </ul>
-            )}
-            <div className="evidence">
-              <strong>Evidence captured</strong>
-              <br />
-              {result.evidence[0]?.sourceUrl}
-              <br />
-              <span>
-                {result.evidence[0]?.confidence
-                  ? `${Math.round(result.evidence[0].confidence * 100)}% confidence`
-                  : ""}
-              </span>
-            </div>
-          </aside>
-        </section>
-      )}
-
-      <section className="workspace-grid">
-        <form className="panel compact-form" onSubmit={researchCandidates}>
-          <div className="panel-kicker">RESEARCH QUEUE</div>
-          <h2>Find likely customers.</h2>
-          <p className="description">
-            Add public candidate sites and a few ICP signals. Every match keeps
-            its source page and contact evidence attached.
-          </p>
-          <label htmlFor="candidate-urls">Candidate URLs</label>
-          <textarea
-            id="candidate-urls"
-            value={candidateUrls}
-            onChange={(event) => setCandidateUrls(event.target.value)}
-            placeholder={"https://candidate-one.com\nhttps://candidate-two.com"}
-            required
-          />
-          <label htmlFor="icp-keywords">ICP signals</label>
-          <input
-            id="icp-keywords"
-            value={icpKeywords}
-            onChange={(event) => setIcpKeywords(event.target.value)}
-            placeholder="workflow, revenue team, SaaS"
-          />
-          <button type="submit" disabled={researching}>
-            {researching ? "Researching…" : "Research candidates"}
-          </button>
-        </form>
-
-        <form className="panel compact-form" onSubmit={draftOutreach}>
-          <div className="panel-kicker">REVIEWABLE OUTREACH</div>
-          <h2>Write the first email.</h2>
-          <p className="description">
-            Drafts are never sent here. Approval, verified identity, and policy
-            checks remain explicit gates.
-          </p>
-          <div className="two-inputs">
-            <div>
-              <label htmlFor="recipient-name">First name</label>
-              <input
-                id="recipient-name"
-                value={recipientFirstName}
-                onChange={(event) => setRecipientFirstName(event.target.value)}
-                placeholder="Riya"
-              />
-            </div>
-            <div>
-              <label htmlFor="recipient-company">Company</label>
-              <input
-                id="recipient-company"
-                value={recipientCompany}
-                onChange={(event) => setRecipientCompany(event.target.value)}
-                placeholder="Acme"
-                required
-              />
-            </div>
-          </div>
-          <label htmlFor="recipient-email">Business email</label>
-          <input
-            id="recipient-email"
-            value={recipientEmail}
-            onChange={(event) => setRecipientEmail(event.target.value)}
-            placeholder="riya@acme.com"
-            type="email"
-            required
-          />
-          <div className="two-inputs">
-            <div>
-              <label htmlFor="sender-name">Your name</label>
-              <input
-                id="sender-name"
-                value={senderName}
-                onChange={(event) => setSenderName(event.target.value)}
-                placeholder="Your name"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="sender-company">Your company</label>
-              <input
-                id="sender-company"
-                value={senderCompany}
-                onChange={(event) => setSenderCompany(event.target.value)}
-                placeholder="Your company"
-                required
-              />
-            </div>
-          </div>
-          <label htmlFor="offer">Offer</label>
-          <textarea
-            id="offer"
-            value={offer}
-            onChange={(event) => setOffer(event.target.value)}
-            placeholder="We help revenue teams turn public signals into a focused pipeline."
-            required
-          />
-          <label htmlFor="call-to-action">Call to action</label>
-          <input
-            id="call-to-action"
-            value={callToAction}
-            onChange={(event) => setCallToAction(event.target.value)}
-            placeholder="Would a 15-minute review be useful?"
-            required
-          />
-          <button type="submit" disabled={drafting}>
-            {drafting ? "Writing…" : "Create policy-checked draft"}
-          </button>
-        </form>
-      </section>
-
-      {research && (
-        <section className="panel output-panel">
-          <div className="panel-kicker">RESEARCH RESULTS</div>
-          <h2>{research.matches.length} potential matches</h2>
-          {research.matches.map((match) => (
-            <div className="match-row" key={match.companyUrl}>
-              <div>
-                <strong>{match.companyName ?? match.companyUrl}</strong>
-                <small>{match.companyUrl}</small>
               </div>
-              <span className="score">{match.fitScore}% fit</span>
-            </div>
-          ))}
-          {research.errors.length > 0 && (
-            <small>{research.errors.length} candidate(s) need review.</small>
+            </section>
+          )}
+
+          {view === "connectors" && (
+            <section className="panel page-panel">
+              <PageHeading
+                eyebrow="PLUGGABLE CONNECTORS"
+                title="Your stack. One governed action layer."
+                copy="Providers plug into typed capabilities. Research can run automatically; sending, writing, scheduling, and calling inherit workspace approval policy."
+              />
+              <div className="connector-grid">
+                {dashboard.connectors.map((connector) => (
+                  <ConnectorCard
+                    connector={connector}
+                    key={connector.id}
+                    onAuthorize={authorize}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {view === "activity" && (
+            <section className="panel page-panel">
+              <PageHeading
+                eyebrow="AUDIT TRAIL"
+                title="A replayable record of what the agents know and do."
+                copy="Agent proposals, evidence captures, human decisions, connector health, and policy blocks stay visible to the workspace."
+              />
+              <ActivityList events={dashboard.activity} expanded />
+            </section>
+          )}
+
+          {view === "research" && (
+            <section className="research-view">
+              <PageHeading
+                eyebrow="RESEARCH LAB"
+                title="Turn public signals into a ranked queue."
+                copy="Use the direct site reader for a quick brief, or bring your ICP and candidate domains into the evidence-grounded research graph."
+              />
+              <div className="split-grid research-grid">
+                <section className="panel compact-form">
+                  <div className="panel-heading compact">
+                    <div>
+                      <p className="kicker">SITE INTELLIGENCE</p>
+                      <h2>Read a company.</h2>
+                    </div>
+                    <span className="source-badge">PUBLIC WEB</span>
+                  </div>
+                  <p className="panel-copy">
+                    Try <code>https://rehai.rarestar.studio</code> — the
+                    canonical host without the missing <code>www</code> alias.
+                  </p>
+                  <form onSubmit={analyzeSite}>
+                    <label>
+                      Website URL
+                      <input
+                        value={siteUrl}
+                        onChange={(event) => setSiteUrl(event.target.value)}
+                        placeholder="https://company.com"
+                        type="url"
+                        required
+                      />
+                    </label>
+                    <button
+                      className="primary-button"
+                      type="submit"
+                      disabled={loading}
+                    >
+                      {loading ? "Reading evidence…" : "Understand site ↗"}
+                    </button>
+                  </form>
+                  {siteResult && <SiteResult result={siteResult} />}
+                  <div className="import-divider">
+                    <span>OR IMPORT A STATIC EXPORT</span>
+                  </div>
+                  <form className="import-box" onSubmit={analyzeUpload}>
+                    <label>
+                      Original public URL
+                      <input
+                        value={uploadSourceUrl}
+                        onChange={(event) =>
+                          setUploadSourceUrl(event.target.value)
+                        }
+                        placeholder="https://company.com"
+                        type="url"
+                        required
+                      />
+                    </label>
+                    <label>
+                      HTML file (max 5 MB)
+                      <input
+                        accept=".html,.htm,text/html,application/xhtml+xml"
+                        onChange={(event) =>
+                          setUploadFile(event.target.files?.[0] ?? null)
+                        }
+                        type="file"
+                        required
+                      />
+                    </label>
+                    <button
+                      className="secondary-button"
+                      type="submit"
+                      disabled={uploading}
+                    >
+                      {uploading ? "Importing…" : "Understand upload ↗"}
+                    </button>
+                    <small className="form-hint">
+                      Use this when DNS, robots, or a Cloudflare origin blocks a
+                      public fetch. Uploaded bytes are not persisted by this
+                      local slice.
+                    </small>
+                  </form>
+                </section>
+                <form
+                  className="panel compact-form"
+                  onSubmit={researchCandidates}
+                >
+                  <div className="panel-heading compact">
+                    <div>
+                      <p className="kicker">CANDIDATE RESEARCH</p>
+                      <h2>Find likely customers.</h2>
+                    </div>
+                    <span className="source-badge">ICP MATCH</span>
+                  </div>
+                  <p className="panel-copy">
+                    Every match keeps the source page and public contact
+                    evidence attached.
+                  </p>
+                  <label>
+                    Candidate URLs
+                    <textarea
+                      value={candidateUrls}
+                      onChange={(event) => setCandidateUrls(event.target.value)}
+                      placeholder="https://candidate-one.com\nhttps://candidate-two.com"
+                      required
+                    />
+                  </label>
+                  <label>
+                    ICP signals
+                    <input
+                      value={icpKeywords}
+                      onChange={(event) => setIcpKeywords(event.target.value)}
+                      placeholder="rehabilitation, clinical, AI"
+                    />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    type="submit"
+                    disabled={researching}
+                  >
+                    {researching ? "Researching…" : "Research candidates ↗"}
+                  </button>
+                  {research && (
+                    <div className="research-result">
+                      <strong>
+                        {research.matches.length} potential matches
+                      </strong>
+                      {research.matches.slice(0, 3).map((match) => (
+                        <div className="match-line" key={match.companyUrl}>
+                          <span>{match.companyName ?? match.companyUrl}</span>
+                          <b>{match.fitScore}%</b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </form>
+              </div>
+              <section className="panel outreach-lab">
+                <div className="panel-heading compact">
+                  <div>
+                    <p className="kicker">REVIEWABLE OUTREACH</p>
+                    <h2>Draft the next move.</h2>
+                  </div>
+                  <span className="source-badge amber">SEND BLOCKED</span>
+                </div>
+                <form className="outreach-form" onSubmit={draftOutreach}>
+                  <div className="field-grid two-up">
+                    <label>
+                      First name
+                      <input
+                        value={recipientFirstName}
+                        onChange={(event) =>
+                          setRecipientFirstName(event.target.value)
+                        }
+                        placeholder="Riya"
+                      />
+                    </label>
+                    <label>
+                      Company
+                      <input
+                        value={recipientCompany}
+                        onChange={(event) =>
+                          setRecipientCompany(event.target.value)
+                        }
+                        placeholder="Acme"
+                        required
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Business email
+                    <input
+                      value={recipientEmail}
+                      onChange={(event) =>
+                        setRecipientEmail(event.target.value)
+                      }
+                      placeholder="riya@acme.com"
+                      type="email"
+                      required
+                    />
+                  </label>
+                  <div className="field-grid two-up">
+                    <label>
+                      Your name
+                      <input
+                        value={senderName}
+                        onChange={(event) => setSenderName(event.target.value)}
+                        placeholder="Your name"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Your company
+                      <input
+                        value={senderCompany}
+                        onChange={(event) =>
+                          setSenderCompany(event.target.value)
+                        }
+                        placeholder="Your company"
+                        required
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Offer
+                    <textarea
+                      value={offer}
+                      onChange={(event) => setOffer(event.target.value)}
+                      placeholder="We help teams…"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Call to action
+                    <input
+                      value={callToAction}
+                      onChange={(event) => setCallToAction(event.target.value)}
+                      placeholder="Worth a 15-minute review?"
+                      required
+                    />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    type="submit"
+                    disabled={drafting}
+                  >
+                    {drafting ? "Writing…" : "Create policy-checked draft ↗"}
+                  </button>
+                </form>
+                {draft && (
+                  <div className="draft-result">
+                    <span className="source-badge amber">
+                      DRAFT {draft.status}
+                    </span>
+                    <h3>{draft.subject}</h3>
+                    <p>{draft.body}</p>
+                    <small>
+                      Policy: {draft.policy.result} · no connector send occurred
+                    </small>
+                  </div>
+                )}
+              </section>
+            </section>
+          )}
+
+          {toast && (
+            <button className="toast" onClick={() => setToast(null)}>
+              {toast}
+              <span>×</span>
+            </button>
+          )}
+          {dashboardLoading && (
+            <div className="sync-indicator">Syncing workspace…</div>
           )}
         </section>
-      )}
-
-      {draft && (
-        <section className="panel output-panel">
-          <div className="panel-kicker">DRAFT STATUS: {draft.status}</div>
-          <h2>{draft.subject}</h2>
-          <p className="draft-body">{draft.body}</p>
-          <div className="evidence">
-            Policy: <strong>{draft.policy.result}</strong> ·{" "}
-            {draft.policy.reasonCodes.length > 0
-              ? draft.policy.reasonCodes.join(", ")
-              : "all baseline checks passed"}
-          </div>
-        </section>
-      )}
-
-      <footer>
-        Follow-up replies are triaged into drafts and suppression actions; no
-        email, social message, or voice call is sent without an approved
-        connector.
-      </footer>
+      </div>
     </main>
+  );
+}
+
+function PageHeading({
+  eyebrow,
+  title,
+  copy,
+}: {
+  eyebrow: string;
+  title: string;
+  copy: string;
+}) {
+  return (
+    <div className="page-heading">
+      <p className="kicker">{eyebrow}</p>
+      <h2>{title}</h2>
+      <p>{copy}</p>
+    </div>
+  );
+}
+
+function ApprovalRow({
+  approval,
+  onDecision,
+  expanded = false,
+}: {
+  approval: ApprovalRequest;
+  onDecision: (id: string, decision: "approve" | "reject") => void;
+  expanded?: boolean;
+}) {
+  const pending = approval.status === "pending";
+  return (
+    <article className={expanded ? "approval-row expanded" : "approval-row"}>
+      <div className="approval-icon">
+        {approval.kind === "campaign_launch" ? "✦" : "↗"}
+      </div>
+      <div className="approval-body">
+        <div className="approval-title-line">
+          <strong>{approval.title}</strong>
+          <span className={`risk risk-${approval.risk}`}>
+            {approval.risk} risk
+          </span>
+        </div>
+        <p>{approval.summary}</p>
+        {expanded && (
+          <div className="approval-preview">
+            <span>PROPOSED ACTION</span>
+            {approval.actionPreview}
+          </div>
+        )}
+        <small>
+          {formatDate(approval.requestedAt)} · {approval.requestedBy} ·{" "}
+          {approval.evidenceCount} evidence items
+        </small>
+      </div>
+      {pending ? (
+        <div className="approval-actions">
+          <button
+            className="reject-button"
+            onClick={() => onDecision(approval.id, "reject")}
+          >
+            Reject
+          </button>
+          <button
+            className="approve-button"
+            onClick={() => onDecision(approval.id, "approve")}
+          >
+            Approve <span>↗</span>
+          </button>
+        </div>
+      ) : (
+        <span className={`decision-pill ${approval.status}`}>
+          {statusLabel(approval.status)}
+        </span>
+      )}
+    </article>
+  );
+}
+
+function ConnectorCard({
+  connector,
+  onAuthorize,
+}: {
+  connector: Connector;
+  onAuthorize: (connector: Connector) => void;
+}) {
+  const connected = connector.status === "connected";
+  return (
+    <article className="connector-card">
+      <div className="connector-top">
+        <span className={`connector-logo connector-${connector.category}`}>
+          {connector.name.slice(0, 1)}
+        </span>
+        <span className={`connector-status ${connector.status}`}>
+          <span />
+          {statusLabel(connector.status)}
+        </span>
+      </div>
+      <h3>{connector.name}</h3>
+      <p>{connector.description}</p>
+      <div className="connector-capabilities">
+        {connector.capabilities.slice(0, 3).map((capability) => (
+          <span key={capability}>{statusLabel(capability)}</span>
+        ))}
+      </div>
+      <div className="connector-foot">
+        <small>{connector.healthMessage}</small>
+        {!connected && connector.status !== "disabled" && (
+          <button onClick={() => onAuthorize(connector)}>
+            {connector.status === "planned" ? "Prepare" : "Connect"} ↗
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function ActivityList({
+  events,
+  expanded = false,
+}: {
+  events: ActivityEvent[];
+  expanded?: boolean;
+}) {
+  return (
+    <div className={expanded ? "activity-list expanded" : "activity-list"}>
+      {events.map((event) => (
+        <div className="activity-row" key={event.id}>
+          <span className={`activity-dot ${event.status}`} />
+          <div>
+            <strong>{event.title}</strong>
+            <p>{event.detail}</p>
+            <small>
+              {formatTime(event.createdAt)} · {event.actor}
+            </small>
+          </div>
+        </div>
+      ))}
+      {events.length === 0 && (
+        <div className="empty-inline">No activity yet.</div>
+      )}
+    </div>
+  );
+}
+
+function SiteResult({ result }: { result: SiteIntelligence }) {
+  return (
+    <div className="site-result">
+      <div>
+        <span className="source-badge">EVIDENCE CAPTURED</span>
+        <h3>{result.title ?? result.canonicalUrl}</h3>
+        <p>{result.description ?? result.textPreview}</p>
+      </div>
+      <div className="site-stats">
+        <span>
+          <b>{result.socialProfiles.length}</b> social profiles
+        </span>
+        <span>
+          <b>{result.contactPoints.length}</b> public contacts
+        </span>
+      </div>
+    </div>
   );
 }

@@ -122,6 +122,161 @@ export const reachEvidenceSchema = z.object({
   contentHash: z.string(),
 });
 
+export const autonomyModeSchema = z.enum([
+  "copilot",
+  "approval_required",
+  "autonomous_safe",
+]);
+
+export const connectorCapabilitySchema = z.enum([
+  "site_read",
+  "social_read",
+  "contact_enrich",
+  "email_send",
+  "email_receive",
+  "crm_write",
+  "calendar_write",
+  "notification",
+  "voice_call",
+]);
+
+export const connectorStatusSchema = z.enum([
+  "connected",
+  "needs_auth",
+  "disabled",
+  "error",
+  "planned",
+]);
+
+export const connectorSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  category: z.enum([
+    "research",
+    "email",
+    "crm",
+    "social",
+    "calendar",
+    "voice",
+    "ops",
+  ]),
+  description: z.string().min(1),
+  capabilities: z.array(connectorCapabilitySchema).min(1),
+  status: connectorStatusSchema,
+  approvalMode: autonomyModeSchema,
+  providerLabel: z.string().min(1),
+  lastSyncAt: z.string().datetime().nullable(),
+  healthMessage: z.string().min(1),
+});
+
+export const approvalKindSchema = z.enum([
+  "campaign_launch",
+  "message_send",
+  "crm_write",
+  "social_action",
+  "connector_auth",
+  "policy_override",
+]);
+
+export const approvalRiskSchema = z.enum(["low", "medium", "high", "critical"]);
+
+export const approvalStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+  "cancelled",
+]);
+
+export const approvalRequestSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  kind: approvalKindSchema,
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  risk: approvalRiskSchema,
+  status: approvalStatusSchema,
+  requestedBy: z.string().min(1),
+  requestedAt: z.string().datetime(),
+  expiresAt: z.string().datetime(),
+  requiredRole: z.enum(["owner", "admin", "reviewer", "sender"]),
+  connectorId: z.string().min(1).nullable(),
+  actionPreview: z.string().min(1),
+  evidenceCount: z.number().int().min(0),
+  decisionNote: z.string().nullable(),
+});
+
+export const approvalDecisionRequestSchema = z.object({
+  decision: z.enum(["approve", "reject", "cancel"]),
+  note: z.string().trim().max(500).default(""),
+});
+
+export const gtmRunRequestSchema = z.object({
+  targetUrl: httpUrlSchema,
+  name: z.string().trim().min(1).max(120),
+  goal: z.string().trim().min(1).max(500),
+});
+
+export const gtmRunStatusSchema = z.enum([
+  "queued",
+  "running",
+  "waiting_approval",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export const gtmRunSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  name: z.string().min(1),
+  goal: z.string().min(1),
+  targetUrl: httpUrlSchema,
+  status: gtmRunStatusSchema,
+  stage: z.enum([
+    "understand",
+    "research",
+    "draft",
+    "approval",
+    "execute",
+    "done",
+  ]),
+  progress: z.number().int().min(0).max(100),
+  approvalId: z.string().min(1).nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export const activityEventSchema = z.object({
+  id: z.string().min(1),
+  createdAt: z.string().datetime(),
+  actor: z.enum(["agent", "human", "connector", "system"]),
+  kind: z.string().min(1),
+  title: z.string().min(1),
+  detail: z.string().min(1),
+  status: z.enum(["info", "success", "warning", "blocked"]),
+});
+
+export const dashboardMetricSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  value: z.string().min(1),
+  detail: z.string().min(1),
+  tone: z.enum(["lime", "blue", "amber", "rose"]),
+});
+
+export const dashboardSnapshotSchema = z.object({
+  workspaceId: z.string().min(1),
+  workspaceName: z.string().min(1),
+  autonomyMode: autonomyModeSchema,
+  metrics: z.array(dashboardMetricSchema),
+  approvals: z.array(approvalRequestSchema),
+  connectors: z.array(connectorSchema),
+  runs: z.array(gtmRunSchema),
+  activity: z.array(activityEventSchema),
+  generatedAt: z.string().datetime(),
+});
+
 export const outreachRecipientSchema = z.object({
   firstName: z.string().trim().min(1).max(80).optional(),
   companyName: z.string().trim().min(1).max(160),
@@ -204,6 +359,23 @@ export type ContactPoint = z.infer<typeof contactPointSchema>;
 export type PolicyDecision = z.infer<typeof policyDecisionSchema>;
 export type ReachJob = z.infer<typeof reachJobSchema>;
 export type ReachEvidence = z.infer<typeof reachEvidenceSchema>;
+export type AutonomyMode = z.infer<typeof autonomyModeSchema>;
+export type ConnectorCapability = z.infer<typeof connectorCapabilitySchema>;
+export type ConnectorStatus = z.infer<typeof connectorStatusSchema>;
+export type Connector = z.infer<typeof connectorSchema>;
+export type ApprovalKind = z.infer<typeof approvalKindSchema>;
+export type ApprovalRisk = z.infer<typeof approvalRiskSchema>;
+export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
+export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
+export type ApprovalDecisionRequest = z.infer<
+  typeof approvalDecisionRequestSchema
+>;
+export type GtmRunStatus = z.infer<typeof gtmRunStatusSchema>;
+export type GtmRun = z.infer<typeof gtmRunSchema>;
+export type GtmRunRequest = z.infer<typeof gtmRunRequestSchema>;
+export type ActivityEvent = z.infer<typeof activityEventSchema>;
+export type DashboardMetric = z.infer<typeof dashboardMetricSchema>;
+export type DashboardSnapshot = z.infer<typeof dashboardSnapshotSchema>;
 export type OutreachDraftRequest = z.infer<typeof outreachDraftRequestSchema>;
 export type OutreachDraft = z.infer<typeof outreachDraftSchema>;
 export type OutreachReplyRequest = z.infer<typeof outreachReplyRequestSchema>;

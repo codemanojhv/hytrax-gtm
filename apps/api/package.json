@@ -12,6 +12,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@hytrax/connectors": "workspace:*",
     "@hytrax/contracts": "workspace:*",
     "@hytrax/graph": "workspace:*",
     "@hytrax/policy": "workspace:*",

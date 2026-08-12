@@ -9,6 +9,7 @@ type SiteGraphState = {
   runId: string;
   url: string;
   html?: string;
+  fetchedUrl?: string;
   result?: SiteIntelligence;
 };
 
@@ -16,6 +17,7 @@ const SiteState = Annotation.Root({
   runId: Annotation<string>(),
   url: Annotation<string>(),
   html: Annotation<string | undefined>(),
+  fetchedUrl: Annotation<string | undefined>(),
   result: Annotation<SiteIntelligence | undefined>(),
 });
 
@@ -72,6 +74,13 @@ function readerMarkdownToHtml(markdown: string): string {
 function cloudflareDiagnostic(body: string): string {
   const code = body.match(/\b(10\d{2}|11\d{2}|12\d{2})\b/)?.[1];
   return code ? ` (Cloudflare diagnostic ${code})` : "";
+}
+
+function withoutWww(url: string): string | null {
+  const parsed = new URL(url);
+  if (!parsed.hostname.toLowerCase().startsWith("www.")) return null;
+  parsed.hostname = parsed.hostname.slice(4);
+  return parsed.toString();
 }
 
 async function fetchWithReaderFallback(
@@ -242,11 +251,12 @@ export async function extractSiteIntelligence(
   url: string,
   html: string,
   runId: string,
+  fetchedUrl = url,
 ): Promise<SiteIntelligence> {
   const text = stripMarkup(html);
-  const links = extractLinks(html, url);
-  const evidence = await buildEvidence(url, text);
-  const contactPoints = extractContactPoints(html, url, evidence);
+  const links = extractLinks(html, fetchedUrl);
+  const evidence = await buildEvidence(fetchedUrl, text);
+  const contactPoints = extractContactPoints(html, fetchedUrl, evidence);
   return {
     runId,
     url,
@@ -255,7 +265,7 @@ export async function extractSiteIntelligence(
         /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["'][^>]*>/i,
       )?.[1];
       try {
-        const parsed = new URL(canonical ?? url, url);
+        const parsed = new URL(canonical ?? fetchedUrl, fetchedUrl);
         return parsed.protocol === "http:" || parsed.protocol === "https:"
           ? parsed.toString()
           : url;
@@ -288,6 +298,29 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
         const body = (await response.text()).slice(0, 20_000);
         if (response.status === 530) {
           try {
+            const alternateUrl = withoutWww(state.url);
+            if (alternateUrl) {
+              const alternateResponse = await fetcher(alternateUrl, {
+                headers: {
+                  "user-agent": "HytraxGTM/0.1 (+https://hytrax.example)",
+                },
+                redirect: "follow",
+              });
+              if (alternateResponse.url) assertPublicUrl(alternateResponse.url);
+              if (alternateResponse.ok) {
+                const alternateContentType =
+                  alternateResponse.headers.get("content-type") ?? "";
+                if (
+                  alternateContentType.includes("text/html") ||
+                  alternateContentType.includes("application/xhtml+xml")
+                ) {
+                  return {
+                    html: (await alternateResponse.text()).slice(0, 5_000_000),
+                    fetchedUrl: alternateResponse.url || alternateUrl,
+                  };
+                }
+              }
+            }
             const fallbackHtml = await fetchWithReaderFallback(
               state.url,
               fetcher,
@@ -312,7 +345,10 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
         throw new Error("The URL did not return HTML");
       }
       const html = (await response.text()).slice(0, 5_000_000);
-      return { html } satisfies Partial<SiteGraphState>;
+      return {
+        html,
+        fetchedUrl: response.url || state.url,
+      } satisfies Partial<SiteGraphState>;
     })
     .addNode("extract", async (state) => {
       if (!state.html) throw new Error("Missing fetched HTML");
@@ -320,6 +356,7 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
         state.url,
         state.html,
         state.runId,
+        state.fetchedUrl ?? state.url,
       );
       return { result } satisfies Partial<SiteGraphState>;
     })
@@ -351,6 +388,7 @@ export async function runSiteIntelligenceFromHtml(
     url,
     html.slice(0, 5_000_000),
     crypto.randomUUID(),
+    url,
   );
 }
 

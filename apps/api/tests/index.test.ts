@@ -11,6 +11,69 @@ describe("api", () => {
     });
   });
 
+  it("returns the approval-first dashboard control plane", async () => {
+    const response = await app.request("http://localhost/v1/dashboard");
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      ok: boolean;
+      data: {
+        autonomyMode: string;
+        approvals: unknown[];
+        connectors: unknown[];
+      };
+    };
+    expect(payload).toMatchObject({
+      ok: true,
+      data: {
+        autonomyMode: "approval_required",
+      },
+    });
+    expect(payload.data.approvals.length).toBeGreaterThan(0);
+    expect(payload.data.connectors.length).toBeGreaterThan(0);
+  });
+
+  it("records a human approval decision without sending", async () => {
+    const response = await app.request(
+      "http://localhost/v1/approvals/approval-rehai-launch/decision",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          decision: "approve",
+          note: "Approved for the controlled pilot.",
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      data: {
+        approval: { status: "approved" },
+        run: { status: "completed" },
+      },
+    });
+  });
+
+  it("queues a new mission at the approval boundary", async () => {
+    const response = await app.request("http://localhost/v1/runs/gtm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetUrl: "https://example.com",
+        name: "Example signal sweep",
+        goal: "Prepare an evidence-backed review queue.",
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      data: {
+        run: { status: "waiting_approval", stage: "approval" },
+        approval: { status: "pending", kind: "campaign_launch" },
+      },
+    });
+  });
+
   it("rejects non-http intelligence targets", async () => {
     const response = await app.request("http://localhost/v1/intelligence", {
       method: "POST",
