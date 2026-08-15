@@ -80,7 +80,10 @@ SDKs into the graph:
 ```ts
 type ConnectorAdapter = {
   manifest: Connector;
-  authorize?: () => Promise<{ authorizationUrl: string }>;
+  authorize?: () => Promise<{
+    authorizationUrl: string | null;
+    setupInstructions?: string;
+  }>;
   health: (context: ConnectorContext) => Promise<ConnectorResult>;
   execute: (
     action: ConnectorAction,

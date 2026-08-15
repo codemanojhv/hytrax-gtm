@@ -4,3 +4,4 @@ node_modules
 .wrangler
 pnpm-lock.yaml
 services/research/.venv
+services/research/.pytest_cache

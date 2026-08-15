@@ -6,6 +6,9 @@ describe("connector registry", () => {
     const registry = createDefaultConnectorRegistry();
     expect(registry.list().map((item) => item.id)).toEqual([
       "agent-reach",
+      "exa",
+      "apollo",
+      "zerobounce",
       "gmail",
       "outlook",
       "hubspot",

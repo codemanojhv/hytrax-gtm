@@ -6,9 +6,13 @@ import type {
   ApprovalRequest,
   Connector,
   DashboardSnapshot,
+  GrowthReport,
   GtmRun,
+  LeadSummary,
+  MissionEvent,
   OutreachDraft,
   ProspectResearch,
+  ReadinessSnapshot,
   SiteIntelligence,
 } from "@hytrax/contracts";
 
@@ -27,7 +31,9 @@ type ApiEnvelope<T> = {
 
 const navItems = [
   { id: "command", label: "Command center", glyph: "⌁" },
+  { id: "leads", label: "Lead room", glyph: "◎" },
   { id: "approvals", label: "Approval queue", glyph: "✓" },
+  { id: "reports", label: "Growth reports", glyph: "▥" },
   { id: "research", label: "Evidence inspector", glyph: "◌" },
   { id: "connectors", label: "Connectors", glyph: "⟐" },
   { id: "activity", label: "Activity log", glyph: "↗" },
@@ -76,6 +82,65 @@ const fallbackDashboard: DashboardSnapshot = {
   generatedAt: new Date().toISOString(),
 };
 
+const fallbackReadiness: ReadinessSnapshot = {
+  workspaceId: "demo-workspace",
+  status: "needs_setup",
+  checks: [
+    {
+      key: "workspace_identity",
+      label: "Workspace identity",
+      status: "ready",
+      detail: "Local operator workspace",
+      action: null,
+    },
+    {
+      key: "research_provider",
+      label: "Research provider",
+      status: "needs_setup",
+      detail: "Connect a workspace-owned provider or pair Reach Runner.",
+      action: "Open Connections",
+    },
+    {
+      key: "model_provider",
+      label: "Workspace model key",
+      status: "needs_setup",
+      detail: "Bring a generation and embedding-capable model key.",
+      action: "Configure model",
+    },
+    {
+      key: "sender_mailbox",
+      label: "Sender mailbox",
+      status: "needs_setup",
+      detail: "Connect Gmail or Outlook before a send can execute.",
+      action: "Connect mailbox",
+    },
+    {
+      key: "contact_verifier",
+      label: "Contact verification",
+      status: "needs_setup",
+      detail: "Connect an approved business-email verifier.",
+      action: "Configure verifier",
+    },
+  ],
+  checkedAt: new Date().toISOString(),
+};
+
+const fallbackReport: GrowthReport = {
+  id: "empty-report",
+  workspaceId: "demo-workspace",
+  cadence: "weekly",
+  periodStart: new Date(Date.now() - 7 * 86400000).toISOString(),
+  periodEnd: new Date().toISOString(),
+  headline: "Reports will show operational truth after the first mission.",
+  metrics: [],
+  wins: [],
+  blockers: ["No verified provider receipt yet."],
+  recommendations: [
+    "Complete workspace readiness before requesting a send batch.",
+  ],
+  generatedAt: new Date().toISOString(),
+};
+
 function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
@@ -113,6 +178,14 @@ export default function HomePage() {
   const [view, setView] = useState<ViewId>("command");
   const [dashboard, setDashboard] =
     useState<DashboardSnapshot>(fallbackDashboard);
+  const [readiness, setReadiness] =
+    useState<ReadinessSnapshot>(fallbackReadiness);
+  const [report, setReport] = useState<GrowthReport>(fallbackReport);
+  const [reportCadence, setReportCadence] = useState<
+    "daily" | "weekly" | "monthly"
+  >("weekly");
+  const [leads, setLeads] = useState<LeadSummary[]>([]);
+  const [runEvents, setRunEvents] = useState<MissionEvent[]>([]);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [siteUrl, setSiteUrl] = useState("");
   const [siteResult, setSiteResult] = useState<SiteIntelligence | null>(null);
@@ -136,6 +209,10 @@ export default function HomePage() {
   const [offer, setOffer] = useState("");
   const [callToAction, setCallToAction] = useState("");
   const [missionUrl, setMissionUrl] = useState("https://rehai.rarestar.studio");
+  const [setupConnector, setSetupConnector] = useState<Connector | null>(null);
+  const [providerAccountRef, setProviderAccountRef] = useState("");
+  const [secretRef, setSecretRef] = useState("");
+  const [configuringConnector, setConfiguringConnector] = useState(false);
 
   const pendingApprovals = useMemo(
     () =>
@@ -143,8 +220,23 @@ export default function HomePage() {
     [dashboard.approvals],
   );
   const activeRun = dashboard.runs.find(
-    (run) => run.status === "waiting_approval" || run.status === "running",
+    (run) =>
+      run.status === "queued" ||
+      run.status === "waiting_approval" ||
+      run.status === "running",
   );
+  const runStages = [
+    "understand",
+    "research",
+    "draft",
+    "approval",
+    "execute",
+  ] as const;
+  const activeRunStageIndex = activeRun
+    ? activeRun.stage === "done"
+      ? runStages.length
+      : runStages.indexOf(activeRun.stage as (typeof runStages)[number])
+    : -1;
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${apiUrl}${path}`, init);
@@ -160,6 +252,11 @@ export default function HomePage() {
     try {
       const next = await request<DashboardSnapshot>("/v1/dashboard");
       setDashboard(next);
+      const focusedRun =
+        next.runs.find(
+          (run) => run.status !== "completed" && run.status !== "cancelled",
+        ) ?? next.runs[0];
+      if (focusedRun) void loadRunData(focusedRun.id);
     } catch (caught) {
       if (showError) {
         setError(
@@ -173,11 +270,46 @@ export default function HomePage() {
     }
   }
 
+  async function loadReadiness() {
+    try {
+      setReadiness(await request<ReadinessSnapshot>("/v1/readiness"));
+    } catch {
+      // The command center keeps the last known readiness state during a transient outage.
+    }
+  }
+
+  async function loadReport(cadence: "daily" | "weekly" | "monthly") {
+    try {
+      setReport(await request<GrowthReport>(`/v1/reports/${cadence}`));
+    } catch {
+      // Report generation is non-blocking for the mission console.
+    }
+  }
+
+  async function loadRunData(runId: string) {
+    try {
+      const [nextLeads, nextEvents] = await Promise.all([
+        request<LeadSummary[]>(`/v1/runs/${runId}/leads`),
+        request<MissionEvent[]>(`/v1/runs/${runId}/events`),
+      ]);
+      setLeads(nextLeads);
+      setRunEvents(nextEvents);
+    } catch {
+      setLeads([]);
+      setRunEvents([]);
+    }
+  }
+
   useEffect(() => {
     void loadDashboard();
-    const timer = window.setInterval(() => void loadDashboard(), 5_000);
+    void loadReadiness();
+    void loadReport(reportCadence);
+    const timer = window.setInterval(() => {
+      void loadDashboard();
+      void loadReadiness();
+    }, 8_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [reportCadence]);
 
   function splitValues(value: string): string[] {
     return value
@@ -394,6 +526,49 @@ export default function HomePage() {
     }
   }
 
+  async function saveConnectorSetup(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!setupConnector) return;
+    setConfiguringConnector(true);
+    setError(null);
+    try {
+      await request("/v1/connectors/" + setupConnector.id + "/configure", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providerAccountRef: providerAccountRef.trim() || undefined,
+          secretRef: secretRef.trim(),
+          capabilities: setupConnector.capabilities,
+        }),
+      });
+      const health = await request<{
+        status: string;
+        message: string;
+      }>("/v1/connectors/" + setupConnector.id + "/health", {
+        method: "POST",
+      });
+      await Promise.all([loadDashboard(), loadReadiness()]);
+      setSetupConnector(null);
+      setProviderAccountRef("");
+      setSecretRef("");
+      setToast(
+        setupConnector.name +
+          ": " +
+          statusLabel(health.status) +
+          " — " +
+          health.message,
+      );
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Connector configuration could not be saved.",
+      );
+    } finally {
+      setConfiguringConnector(false);
+    }
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -516,6 +691,12 @@ export default function HomePage() {
             </div>
           )}
 
+          <ReadinessStrip
+            readiness={readiness}
+            onConnectors={() => setView("connectors")}
+            onReports={() => setView("reports")}
+          />
+
           {view === "command" && (
             <>
               <section className="command-grid">
@@ -583,11 +764,17 @@ export default function HomePage() {
                         ].map((stage, index) => (
                           <div
                             className={
-                              index < 4 ? "run-stage done" : "run-stage"
+                              index < activeRunStageIndex
+                                ? "run-stage done"
+                                : index === activeRunStageIndex
+                                  ? "run-stage current"
+                                  : "run-stage"
                             }
                             key={stage}
                           >
-                            <span>{index < 4 ? "✓" : index + 1}</span>
+                            <span>
+                              {index < activeRunStageIndex ? "✓" : index + 1}
+                            </span>
                             <small>{stage}</small>
                           </div>
                         ))}
@@ -668,6 +855,61 @@ export default function HomePage() {
             </>
           )}
 
+          {view === "leads" && (
+            <section className="panel page-panel">
+              <PageHeading
+                eyebrow="LEAD ROOM"
+                title="Evidence-backed accounts, ready for a decision."
+                copy="Every row stays attached to its source count, fit score, and contact verification state. Select a mission from the command center to inspect its live lead set."
+              />
+              <LeadTable leads={leads} />
+              {activeRun && (
+                <div className="lead-room-footer">
+                  <span>Focused mission: {activeRun.name}</span>
+                  <button
+                    className="text-button"
+                    onClick={() => void loadRunData(activeRun.id)}
+                  >
+                    Refresh evidence ↗
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {view === "reports" && (
+            <section className="panel page-panel">
+              <PageHeading
+                eyebrow="GROWTH REPORTS"
+                title="Operational truth, then the next experiment."
+                copy="Reports use stored lead, approval, send, reply, and suppression events. Recommendations are proposals; changing a mission still requires approval."
+              />
+              <div
+                className="report-tabs"
+                role="tablist"
+                aria-label="Report cadence"
+              >
+                {(["daily", "weekly", "monthly"] as const).map((cadence) => (
+                  <button
+                    className={
+                      reportCadence === cadence
+                        ? "report-tab active"
+                        : "report-tab"
+                    }
+                    key={cadence}
+                    onClick={() => {
+                      setReportCadence(cadence);
+                      void loadReport(cadence);
+                    }}
+                  >
+                    {cadence}
+                  </button>
+                ))}
+              </div>
+              <ReportPanel report={report} />
+            </section>
+          )}
+
           {view === "approvals" && (
             <section className="panel page-panel">
               <PageHeading
@@ -701,6 +943,7 @@ export default function HomePage() {
                     connector={connector}
                     key={connector.id}
                     onAuthorize={authorize}
+                    onConfigure={setSetupConnector}
                   />
                 ))}
               </div>
@@ -967,6 +1210,80 @@ export default function HomePage() {
               <span>×</span>
             </button>
           )}
+          {setupConnector && (
+            <div className="setup-modal-backdrop" role="presentation">
+              <section
+                className="setup-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="connector-setup-title"
+              >
+                <div className="panel-heading compact">
+                  <div>
+                    <p className="kicker">SECURE CONNECTION SETUP</p>
+                    <h2 id="connector-setup-title">
+                      Configure {setupConnector.name}.
+                    </h2>
+                  </div>
+                  <button
+                    className="icon-button"
+                    onClick={() => setSetupConnector(null)}
+                    aria-label="Close connector setup"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="panel-copy">
+                  Store only a reference to a workspace-owned secret. Hytrax
+                  never accepts or persists the raw API key or OAuth token.
+                </p>
+                <form className="compact-form" onSubmit={saveConnectorSetup}>
+                  <label>
+                    Secret-manager reference
+                    <input
+                      value={secretRef}
+                      onChange={(event) => setSecretRef(event.target.value)}
+                      placeholder="vault://hytrax/research/exa"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Provider account reference <span>(optional)</span>
+                    <input
+                      value={providerAccountRef}
+                      onChange={(event) =>
+                        setProviderAccountRef(event.target.value)
+                      }
+                      placeholder="team-or-sender-id"
+                    />
+                  </label>
+                  <small className="form-hint">
+                    <span>Capabilities: </span>
+                    {setupConnector.capabilities.map(statusLabel).join(" · ")}.
+                    A live health check must pass before any action is enabled.
+                  </small>
+                  <div className="setup-modal-actions">
+                    <button
+                      className="ghost-button"
+                      type="button"
+                      onClick={() => setSetupConnector(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      className="primary-button"
+                      type="submit"
+                      disabled={configuringConnector}
+                    >
+                      {configuringConnector
+                        ? "Checking…"
+                        : "Save reference & check ↗"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
           {dashboardLoading && (
             <div className="sync-indicator">Syncing workspace…</div>
           )}
@@ -991,6 +1308,181 @@ function PageHeading({
       <h2>{title}</h2>
       <p>{copy}</p>
     </div>
+  );
+}
+
+function ReadinessStrip({
+  readiness,
+  onConnectors,
+  onReports,
+}: {
+  readiness: ReadinessSnapshot;
+  onConnectors: () => void;
+  onReports: () => void;
+}) {
+  const setupCount = readiness.checks.filter(
+    (check) => check.status !== "ready",
+  ).length;
+  return (
+    <section className={`readiness-strip readiness-${readiness.status}`}>
+      <div className="readiness-lead">
+        <span className="readiness-orb" />
+        <div>
+          <p className="kicker">LAUNCH READINESS</p>
+          <strong>
+            {readiness.status === "ready"
+              ? "Ready for a governed mission"
+              : `${setupCount} setup gates before outreach`}
+          </strong>
+          <small>
+            {readiness.status === "ready"
+              ? "Research, approvals, and mailbox receipts are healthy."
+              : "No external message can leave while a required gate is unresolved."}
+          </small>
+        </div>
+      </div>
+      <div className="readiness-checks">
+        {readiness.checks.map((check) => (
+          <span className={`readiness-check ${check.status}`} key={check.key}>
+            <i /> {check.label}
+          </span>
+        ))}
+      </div>
+      <div className="readiness-actions">
+        <button className="text-button" onClick={onReports}>
+          View report
+        </button>
+        <button className="secondary-button small" onClick={onConnectors}>
+          Resolve setup ↗
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function LeadTable({ leads }: { leads: LeadSummary[] }) {
+  return leads.length ? (
+    <div className="lead-table-wrap">
+      <table className="lead-table">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Fit</th>
+            <th>Evidence</th>
+            <th>Contact route</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {leads.map((lead) => (
+            <tr key={lead.id}>
+              <td>
+                <strong>{lead.companyName}</strong>
+                <a href={lead.companyUrl} target="_blank" rel="noreferrer">
+                  {lead.companyUrl.replace(/^https?:\/\//, "")}
+                </a>
+              </td>
+              <td>
+                <span
+                  className={`fit-score ${lead.fitScore >= 70 ? "good" : ""}`}
+                >
+                  {Math.round(lead.fitScore)}%
+                </span>
+              </td>
+              <td>{lead.evidenceCount} sources</td>
+              <td>
+                {lead.verifiedContactCount > 0
+                  ? `${lead.verifiedContactCount} verified`
+                  : `${lead.contactCount} unverified`}
+              </td>
+              <td>
+                <span className={`lead-status ${lead.status}`}>
+                  {statusLabel(lead.status)}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div className="empty-state lead-empty">
+      <span className="empty-glyph">◎</span>
+      <strong>No lead set is loaded yet.</strong>
+      <p>
+        Start a mission, or use the Evidence inspector to validate a source
+        before discovery.
+      </p>
+    </div>
+  );
+}
+
+function ReportPanel({ report }: { report: GrowthReport }) {
+  return (
+    <div className="report-content">
+      <div className="report-headline">
+        <span className="source-badge">{report.cadence} window</span>
+        <h3>{report.headline}</h3>
+        <small>
+          {formatDate(report.periodStart)} — {formatDate(report.periodEnd)} ·
+          generated {formatTime(report.generatedAt)}
+        </small>
+      </div>
+      <div className="report-metrics">
+        {report.metrics.map((metric) => (
+          <article
+            className={`report-metric tone-${metric.tone}`}
+            key={metric.key}
+          >
+            <span>{metric.label}</span>
+            <strong>{metric.displayValue}</strong>
+            <small>{metric.detail}</small>
+          </article>
+        ))}
+      </div>
+      <div className="report-columns">
+        <ReportList
+          title="What moved"
+          items={report.wins}
+          empty="No positive movement recorded yet."
+        />
+        <ReportList
+          title="Guardrails and blockers"
+          items={report.blockers}
+          empty="No blockers recorded."
+        />
+        <ReportList
+          title="Next experiments"
+          items={report.recommendations}
+          empty="No recommendations yet."
+        />
+      </div>
+    </div>
+  );
+}
+
+function ReportList({
+  title,
+  items,
+  empty,
+}: {
+  title: string;
+  items: string[];
+  empty: string;
+}) {
+  return (
+    <section className="report-list">
+      <p className="kicker">{title}</p>
+      {items.length ? (
+        <ul>
+          {items.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty-inline">{empty}</p>
+      )}
+    </section>
   );
 }
 
@@ -1058,9 +1550,53 @@ function ApprovalRow({
                   <strong>{approval.packet.subject}</strong>
                   <p>{approval.packet.messagePreview}</p>
                 </div>
+                {approval.packet.exactMessages &&
+                  approval.packet.exactMessages.length > 0 && (
+                    <details className="exact-message-review">
+                      <summary>
+                        Review exact sequence (
+                        {approval.packet.exactMessages.length} messages)
+                      </summary>
+                      <div className="exact-message-list">
+                        {approval.packet.exactMessages.map((message) => (
+                          <article
+                            className="exact-message"
+                            key={message.messageId}
+                          >
+                            <div className="exact-message-meta">
+                              <strong>{message.companyName}</strong>
+                              <span>{message.recipientEmail}</span>
+                              <b>{message.fitScore}% fit</b>
+                            </div>
+                            <strong>{message.subject}</strong>
+                            <p>{message.body}</p>
+                            <div className="exact-message-foot">
+                              <span>
+                                {message.evidenceIds.length} cited sources ·{" "}
+                                {message.policyResult}
+                              </span>
+                              <span>{message.followUps.length} follow-ups</span>
+                            </div>
+                            {message.followUps.length > 0 && (
+                              <ol>
+                                {message.followUps.map((followUp) => (
+                                  <li key={followUp.step}>
+                                    Day {followUp.delayDays}: {followUp.subject}
+                                  </li>
+                                ))}
+                              </ol>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 <small>
                   Discovery: {approval.packet.discoveryProvider} ·{" "}
                   {approval.packet.followUpCount} planned follow-ups
+                  {approval.packet.snapshotHash
+                    ? " · snapshot " + approval.packet.snapshotHash.slice(0, 12)
+                    : ""}
                 </small>
               </div>
             )}
@@ -1098,9 +1634,11 @@ function ApprovalRow({
 function ConnectorCard({
   connector,
   onAuthorize,
+  onConfigure,
 }: {
   connector: Connector;
   onAuthorize: (connector: Connector) => void;
+  onConfigure: (connector: Connector) => void;
 }) {
   const connected = connector.status === "connected";
   return (
@@ -1124,9 +1662,12 @@ function ConnectorCard({
       <div className="connector-foot">
         <small>{connector.healthMessage}</small>
         {!connected && connector.status !== "disabled" && (
-          <button onClick={() => onAuthorize(connector)}>
-            {connector.status === "planned" ? "Prepare" : "Connect"} ↗
-          </button>
+          <div className="connector-actions">
+            <button onClick={() => onAuthorize(connector)}>
+              {connector.status === "planned" ? "Prepare" : "Connect"} ↗
+            </button>
+            <button onClick={() => onConfigure(connector)}>Configure</button>
+          </div>
         )}
       </div>
     </article>

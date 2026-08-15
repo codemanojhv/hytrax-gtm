@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -23,7 +24,10 @@ class ReachEvidence:
     content_hash: str
 
 
-def _validate_public_url(url: str) -> None:
+Resolver = Callable[[str, int], list[tuple[object, object, object, object, tuple[str, int]]]]
+
+
+def _validate_public_url(url: str, resolver: Resolver | None = None) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Only HTTP(S) URLs are supported")
@@ -32,7 +36,8 @@ def _validate_public_url(url: str) -> None:
     if parsed.hostname.lower() in {"localhost", "localhost.localdomain"}:
         raise ValueError("Local hosts are not valid research targets")
     try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)}
+        resolve = resolver or (lambda host, port: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        addresses = {info[4][0] for info in resolve(parsed.hostname, parsed.port or 443)}
     except socket.gaierror as error:
         raise ValueError("Target hostname could not be resolved") from error
     if any(ip_address(address).is_private or ip_address(address).is_loopback or ip_address(address).is_link_local for address in addresses):
@@ -48,9 +53,15 @@ class AgentReachAdapter:
     signed local Reach Runner.
     """
 
-    def __init__(self, executable: str | None = None, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        executable: str | None = None,
+        client: httpx.Client | None = None,
+        resolver: Resolver | None = None,
+    ) -> None:
         self.executable = executable or str(Path(os.environ.get("VIRTUAL_ENV", sys_prefix())) / "Scripts" / "agent-reach.exe")
         self.client = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0), follow_redirects=False)
+        self.resolver = resolver
 
     def doctor(self) -> dict[str, object]:
         result = subprocess.run([self.executable, "doctor", "--json"], check=False, capture_output=True, text=True)
@@ -62,7 +73,7 @@ class AgentReachAdapter:
             return {"raw": result.stdout, "exitCode": result.returncode}
 
     def read_public(self, url: str) -> ReachEvidence:
-        _validate_public_url(url)
+        _validate_public_url(url, self.resolver)
         response = self._get_with_public_redirects(
             f"https://r.jina.ai/{url}",
             validate_target=True,
@@ -98,14 +109,14 @@ class AgentReachAdapter:
             response = self.client.get(current, headers=headers, follow_redirects=False)
             if response.status_code not in {301, 302, 303, 307, 308}:
                 if validate_target:
-                    _validate_public_url(current)
+                    _validate_public_url(current, self.resolver)
                 return response
             location = response.headers.get("location")
             if not location:
                 return response
             current = urljoin(current, location)
             if validate_target:
-                _validate_public_url(current)
+                _validate_public_url(current, self.resolver)
         raise ValueError("Too many redirects while reading public evidence")
 
 

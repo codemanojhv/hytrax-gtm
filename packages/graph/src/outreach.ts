@@ -25,16 +25,19 @@ export function createOutreachDraft(
     contactStatus: input.recipient.contactStatus,
     campaignApproved: input.campaignApproved,
     recipientCountryKnown: input.recipient.recipientCountryKnown,
+    recipientCountry: input.recipient.country,
     senderVerified: input.senderVerified,
     suppressed: input.recipient.suppressed,
+    evidenceCount: input.evidence.length,
   });
   const greeting = recipientGreeting(input);
-  const proof = input.proofPoints.length
-    ? `\n\nA few relevant signals:\n${input.proofPoints
-        .map((point) => `- ${point}`)
-        .join("\n")}`
-    : "";
-  const subject = `${input.senderCompany} × ${input.recipient.companyName}`;
+  const proof =
+    input.proofPoints.length && input.evidence.length
+      ? `\n\nA few relevant signals:\n${input.proofPoints
+          .map((point) => `- ${point}`)
+          .join("\n")}`
+      : "";
+  const subject = `A relevant idea for ${input.recipient.companyName}`;
   const body = [
     `Hi ${greeting},`,
     "",

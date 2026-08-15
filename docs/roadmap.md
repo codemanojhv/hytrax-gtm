@@ -1,8 +1,17 @@
 # Production roadmap
 
 This is the implementation order for moving the current vertical slice to a
-multi-tenant production system. Each phase has a shippable gate; do not enable
-the next outbound capability until the previous gate is observable and tested.
+multi-tenant production system. The current checkout has shipped the durable
+D1 control-plane slice, tenant/auth seam, exact approval snapshots, readiness,
+lead/report surfaces, signed webhook boundary, and secret-reference connector
+setup. Each phase still has a shippable gate; do not enable the next outbound
+capability until the previous gate is observable and tested.
+
+The remaining external gates are deliberate: Supabase/Hyperdrive runtime
+cutover, workspace-owned model and provider secret resolution, real Exa/Apollo
+and ZeroBounce adapters, Gmail/Outlook OAuth/send receipts, R2 retention, and
+compliance review. Until those gates pass, the product remains a research and
+approval pilot and cannot claim autonomous sending.
 
 ## Phase 0 — current foundation
 

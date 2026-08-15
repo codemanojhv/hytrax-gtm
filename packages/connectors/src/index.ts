@@ -26,7 +26,10 @@ export type ConnectorResult = {
 
 export type ConnectorAdapter = {
   manifest: Connector;
-  authorize?: () => Promise<{ authorizationUrl: string }>;
+  authorize?: () => Promise<{
+    authorizationUrl: string | null;
+    setupInstructions?: string;
+  }>;
   health: () => Promise<{ ok: boolean; message: string }>;
   execute: (
     action: ConnectorAction,
@@ -90,7 +93,8 @@ function createPlannedAdapter(
         "Connector contract registered; authorization is required before use.",
     },
     authorize: async () => ({
-      authorizationUrl: `https://hytrax.example/connect/${registration.id}`,
+      authorizationUrl: null,
+      setupInstructions: `${registration.providerLabel} is registered but has no workspace credentials. Configure the provider through the secure Connections flow, then run a live health check.`,
     }),
     health: async () => ({
       ok: false,
@@ -145,6 +149,33 @@ export function createDefaultConnectorRegistry(): ConnectorRegistry {
       "research",
       "Public web and social research through the isolated Reach Runner.",
       ["site_read", "social_read", "contact_enrich"],
+      "autonomous_safe",
+    ),
+    planned(
+      "exa",
+      "Exa",
+      "Exa",
+      "research",
+      "Public discovery and semantic company research using a workspace-owned Exa key.",
+      ["site_read"],
+      "autonomous_safe",
+    ),
+    planned(
+      "apollo",
+      "Apollo.io",
+      "Apollo.io",
+      "research",
+      "Workspace-owned account and business-contact enrichment with provider attribution.",
+      ["site_read", "contact_enrich"],
+      "approval_required",
+    ),
+    planned(
+      "zerobounce",
+      "ZeroBounce",
+      "ZeroBounce",
+      "research",
+      "Business-email verification with explicit provider status and usage accounting.",
+      ["contact_enrich"],
       "autonomous_safe",
     ),
     planned(
