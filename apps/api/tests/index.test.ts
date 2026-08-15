@@ -31,6 +31,113 @@ describe("api", () => {
     expect(payload.data.connectors.length).toBeGreaterThan(0);
   });
 
+  it("exposes truthful workspace readiness", async () => {
+    const response = await app.request("http://localhost/v1/readiness");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      data: {
+        workspaceId: "demo-workspace",
+        status: "needs_setup",
+        checks: expect.arrayContaining([
+          expect.objectContaining({
+            key: "research_provider",
+            status: "needs_setup",
+          }),
+          expect.objectContaining({
+            key: "sender_mailbox",
+            status: "needs_setup",
+          }),
+        ]),
+      },
+    });
+  });
+
+  it("returns a bounded growth report without inventing activity", async () => {
+    const response = await app.request("http://localhost/v1/reports/weekly");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      data: {
+        workspaceId: "demo-workspace",
+        cadence: "weekly",
+        metrics: expect.arrayContaining([
+          expect.objectContaining({ key: "researched", value: 0 }),
+          expect.objectContaining({ key: "replies", value: 0 }),
+        ]),
+      },
+    });
+  });
+
+  it("rejects unsupported report cadences", async () => {
+    const response = await app.request("http://localhost/v1/reports/yearly");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      error: "invalid_report_cadence",
+    });
+  });
+
+  it("returns a not-found result for an unknown mission", async () => {
+    const response = await app.request("http://localhost/v1/runs/missing-run");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      error: "run_not_found",
+    });
+  });
+
+  it("stores only a connector secret reference and keeps health fail-closed", async () => {
+    const configure = await app.request(
+      "http://localhost/v1/connectors/gmail/configure",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providerAccountRef: "sender@example.com",
+          secretRef: "vault://hytrax/gmail/reply",
+          capabilities: ["email_send", "email_receive"],
+        }),
+      },
+    );
+    expect(configure.status).toBe(200);
+    expect(await configure.json()).toMatchObject({
+      ok: true,
+      data: {
+        secretStored: false,
+        status: "health_check_required",
+      },
+    });
+
+    const health = await app.request(
+      "http://localhost/v1/connectors/gmail/health",
+      { method: "POST" },
+    );
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({
+      ok: true,
+      data: {
+        status: "needs_auth",
+        ok: false,
+      },
+    });
+  });
+
+  it("rejects raw provider keys at the configuration boundary", async () => {
+    const response = await app.request(
+      "http://localhost/v1/connectors/exa/configure",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          secretRef: "sk-live-should-never-be-posted",
+          capabilities: ["site_read"],
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+  });
+
   it("does not invent an approval that does not exist", async () => {
     const response = await app.request(
       "http://localhost/v1/approvals/approval-rehai-launch/decision",

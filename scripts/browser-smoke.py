@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import time
 import urllib.request
 
@@ -25,11 +26,15 @@ def main() -> None:
         # Next dev keeps an HMR socket open, so wait for DOM readiness plus the
         # rendered heading instead of requiring networkidle to ever settle.
         page.goto("http://localhost:3000", wait_until="commit", timeout=30000)
-        page.get_by_role("heading", name="Signal in. Judgement at the edge.").wait_for()
-        assert page.get_by_role("heading", name="Signal in. Judgement at the edge.").is_visible()
-        page.get_by_role("button", name="Launch mission").click()
-        page.get_by_text("Mission queued.").wait_for(timeout=10000)
-        page.get_by_role("button", name="Research lab").click()
+        page.get_by_role(
+            "heading", name="One website in. You only approve."
+        ).wait_for()
+        assert page.get_by_text("LAUNCH READINESS", exact=True).is_visible()
+        page.get_by_role("button", name="Start employee ↗").click()
+        page.get_by_text("Employee started. It is choosing the audience and accounts now.").wait_for(
+            timeout=10000
+        )
+        page.get_by_role("button", name="Evidence inspector").click()
         page.get_by_label("Website URL").fill("https://example.com")
         page.get_by_role("button", name="Understand site ↗").click()
         page.wait_for_timeout(3000)
@@ -48,6 +53,19 @@ def main() -> None:
         page.get_by_label("Call to action").fill("Would a 15-minute review be useful?")
         page.get_by_role("button", name="Create policy-checked draft ↗").click()
         page.get_by_text("DRAFT blocked").wait_for(timeout=10000)
+        page.get_by_role("button", name="Lead room").click()
+        page.get_by_role("button", name="Growth reports").click()
+        page.get_by_role("button", name="Connectors").click()
+        page.get_by_role("button", name="Configure").first.click()
+        page.get_by_label("Secret-manager reference").fill(
+            "vault://hytrax/research/agent-reach"
+        )
+        page.get_by_role(
+            "button", name="Save reference & check ↗"
+        ).click()
+        page.get_by_text(re.compile(r"Agent Reach: error"), exact=False).wait_for(
+            timeout=10000
+        )
         page.screenshot(path=str(screenshot), full_page=True)
         browser.close()
     print(f"browser smoke passed; screenshot={screenshot}")

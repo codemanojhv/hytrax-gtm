@@ -9,17 +9,21 @@ contact routes, prepares an outreach sequence, and presents one complete
 decision packet. The operator approves or rejects; the same durable workflow
 then resumes and executes only through healthy, authorized connectors.
 
-> **Current release:** durable autonomous control plane. D1 persistence,
-> LangGraph planning, Workers AI, Cloudflare Workflows approval events, approval
-> packets, and connector gates are live. Real prospect email remains blocked
-> until Gmail or Outlook OAuth is installed and healthy; the system will never
-> claim a send occurred without that provider receipt.
+> **Current release:** durable, approval-first GTM operating plane. D1
+> persistence, tenant-scoped auth seams, LangGraph planning, exact campaign
+> snapshots, readiness checks, lead/report APIs, signed inbound webhook
+> boundaries, and connector setup references are live. Real prospect email
+> remains blocked until a provider OAuth adapter, sender verification, contact
+> verification, and a provider receipt are all healthy; the system never claims
+> a send occurred without that receipt.
 
 ## Live deployment
 
-- Web dashboard: <https://hytrax-gtm-web-dev.pages.dev>
-- API Worker: <https://hytrax-gtm-api-dev.manojhv13.workers.dev>
-- Current API version: `39c16a94-75c9-47cb-8892-03feca064a12`
+- Previous dev deployment: <https://hytrax-gtm-web-dev.pages.dev>
+- Previous dev API: <https://hytrax-gtm-api-dev.manojhv13.workers.dev>
+- The production-plane changes in this checkout are local until migrations,
+  Supabase auth, secret references, and Cloudflare deployment approval are
+  completed.
 
 Try the Research Lab with either:
 
@@ -73,11 +77,17 @@ Try the Research Lab with either:
   running Workflow instance.
 - Cloudflare D1 persistence for workspaces, runs, approvals, prospects,
   messages, suppressions, connector installations, and audit events.
+- Immutable campaign snapshots: the approval packet carries the exact
+  per-recipient first touch and follow-up sequence plus a snapshot hash.
+- Lead room and daily/weekly/monthly growth reports are computed from stored
+  run, approval, campaign-message, reply, and suppression events.
 - Autonomy modes: `copilot`, `approval_required`, and `autonomous_safe`.
 - Run and activity timeline: agent proposals, human decisions, connector gates,
   and policy blocks.
-- Connector registry with typed capabilities for Agent Reach, Gmail, Outlook,
-  HubSpot, Slack, Calendar, and Voice.
+- Connector registry with typed capabilities for Agent Reach, Exa, Apollo,
+  ZeroBounce, Gmail, Outlook, HubSpot, Slack, Calendar, and Voice.
+- Workspace setup stores secret-manager references only; raw API keys and OAuth
+  tokens are rejected at the API boundary and never persisted.
 - Connector adapters intentionally fail closed with `connector_not_configured`
   until OAuth, scopes, health checks, and provider-specific execution are
   configured.
@@ -332,8 +342,8 @@ This repository is an autonomous researcher/planner with durable approvals; it
 is **not yet a fully connected sender**. Before contacting real prospects or
 launching a multi-tenant SaaS, complete:
 
-- Authenticated workspaces, membership roles, and PostgreSQL RLS.
-- Workspace authentication, membership roles, and tenant isolation.
+- Remote Supabase/Hyperdrive runtime migration with cross-workspace RLS
+  integration tests.
 - Gmail or Outlook OAuth, token rotation, sender verification, quota handling,
   and provider idempotency/receipt storage.
 - Enable Cloudflare Web Search for the account or connect an approved discovery

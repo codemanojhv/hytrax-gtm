@@ -5,6 +5,10 @@ apps/web/out/
 dist/
 coverage/
 .wrangler/
+.xdg-config/
+.xdg-data/
+.uv-cache/
+.runtime/
 .turbo/
 .cache/
 .venv/

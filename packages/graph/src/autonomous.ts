@@ -175,8 +175,12 @@ async function createPlan(
         : response;
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     return autonomousGtmPlanSchema.parse(parsed);
-  } catch {
-    return fallback;
+  } catch (error) {
+    const reason =
+      error instanceof Error
+        ? error.message.slice(0, 160)
+        : "invalid model response";
+    throw new Error(`ai_planning_failed: ${reason}`);
   }
 }
 

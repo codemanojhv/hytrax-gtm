@@ -4,12 +4,20 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import {
   approvalDecisionRequestSchema,
+  connectorConfigureRequestSchema,
   gtmRunRequestSchema,
   httpUrlSchema,
   intelligenceRequestSchema,
   outreachDraftRequestSchema,
   outreachReplyRequestSchema,
   prospectResearchRequestSchema,
+} from "@hytrax/contracts";
+import {
+  growthReportSchema,
+  gtmRunSchema,
+  leadSummarySchema,
+  missionEventSchema,
+  readinessSnapshotSchema,
 } from "@hytrax/contracts";
 import {
   createOutreachDraft,
@@ -20,17 +28,39 @@ import {
 } from "@hytrax/graph";
 import {
   authorizeConnector,
+  checkConnectorHealth,
+  configureConnector,
   decideApproval,
   getApprovals,
   getConnectors,
   getDashboard,
+  getGrowthReport,
+  getReadiness,
+  getRun,
+  getRunEvents,
+  getRunLeads,
   ingestInboundReply,
   launchGtmRun,
 } from "./control-plane.js";
+import {
+  AuthError,
+  resolveTenant,
+  resolveWebhookTenant,
+  type TenantContext,
+} from "./auth.js";
 import { GtmEmployeeWorkflow, SiteIntelligenceWorkflow } from "./workflows.js";
 
 type Bindings = {
   ALLOWED_ORIGIN?: string;
+  ENVIRONMENT?: string;
+  DEV_WORKSPACE_ID?: string;
+  DEV_WORKSPACE_NAME?: string;
+  DEV_USER_ID?: string;
+  EMAIL_WEBHOOK_SECRET?: string;
+  SUPABASE_JWKS_URL?: string;
+  SUPABASE_JWT_SECRET?: string;
+  SUPABASE_ISSUER?: string;
+  SUPABASE_AUDIENCE?: string;
   DB?: D1Database;
   AI?: Ai;
   WEB_SEARCH?: WebSearch;
@@ -43,7 +73,9 @@ type Bindings = {
   GTM_EMPLOYEE_WORKFLOW?: Workflow;
 };
 
-const app = new Hono<{ Bindings: Bindings }>();
+type Variables = { tenant: TenantContext };
+
+const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 app.use("*", async (context, next) => {
   const origin = context.env?.ALLOWED_ORIGIN
@@ -51,10 +83,71 @@ app.use("*", async (context, next) => {
     : ["http://localhost:3000", "http://127.0.0.1:3000"];
   return cors({
     origin,
-    allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+    allowHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Idempotency-Key",
+      "X-Hytrax-Workspace",
+      "X-Hytrax-Signature",
+    ],
     allowMethods: ["GET", "POST", "OPTIONS"],
   })(context, next);
 });
+
+app.use("*", async (context, next) => {
+  const pathname = new URL(context.req.url).pathname;
+  if (pathname === "/health" || pathname === "/v1/webhooks/email/reply") {
+    return next();
+  }
+  try {
+    const tenant = await resolveTenant(context.req.raw, context.env ?? {});
+    context.set("tenant", tenant);
+    return next();
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return context.json(
+        { ok: false, error: error.code, message: error.message },
+        error.status,
+      );
+    }
+    throw error;
+  }
+});
+
+app.use("/v1/webhooks/email/reply", async (context, next) => {
+  try {
+    const tenant = await resolveWebhookTenant(
+      context.req.raw,
+      await context.req.raw.clone().text(),
+      context.env ?? {},
+    );
+    context.set("tenant", tenant);
+    return next();
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return context.json(
+        { ok: false, error: error.code, message: error.message },
+        error.status,
+      );
+    }
+    throw error;
+  }
+});
+
+function controlEnv(context: {
+  env: Bindings;
+  get: (key: "tenant") => TenantContext;
+}) {
+  const tenant = context.get("tenant");
+  return {
+    ...context.env,
+    workspaceId: tenant.workspaceId,
+    workspaceName: tenant.workspaceName,
+    environment: tenant.environment,
+    actorId: tenant.userId,
+    actorRole: tenant.role,
+  };
+}
 
 app.get("/health", (context) =>
   context.json({
@@ -82,29 +175,71 @@ app.get("/v1", (context) =>
 );
 
 app.get("/v1/dashboard", (context) =>
-  getDashboard(context.env ?? {}).then((data) =>
+  getDashboard(controlEnv(context)).then((data) =>
     context.json({ ok: true, data }, 200),
   ),
 );
 
 app.get("/v1/connectors", (context) =>
-  getConnectors(context.env ?? {}).then((data) =>
+  getConnectors(controlEnv(context)).then((data) =>
     context.json({ ok: true, data }, 200),
   ),
 );
 
 app.get("/v1/approvals", (context) =>
-  getApprovals(context.env ?? {}).then((data) =>
+  getApprovals(controlEnv(context)).then((data) =>
     context.json({ ok: true, data }, 200),
   ),
 );
+
+app.get("/v1/readiness", (context) =>
+  getReadiness(controlEnv(context)).then((data) =>
+    context.json({ ok: true, data }, 200),
+  ),
+);
+
+app.get("/v1/runs/:id", async (context) => {
+  const run = await getRun(controlEnv(context), context.req.param("id"));
+  if (!run) return context.json({ ok: false, error: "run_not_found" }, 404);
+  return context.json({ ok: true, data: gtmRunSchema.parse(run) }, 200);
+});
+
+app.get("/v1/runs/:id/leads", async (context) => {
+  const data = await getRunLeads(controlEnv(context), context.req.param("id"));
+  return context.json(
+    { ok: true, data: data.map((lead) => leadSummarySchema.parse(lead)) },
+    200,
+  );
+});
+
+app.get("/v1/runs/:id/events", async (context) => {
+  const data = await getRunEvents(controlEnv(context), context.req.param("id"));
+  return context.json(
+    { ok: true, data: data.map((event) => missionEventSchema.parse(event)) },
+    200,
+  );
+});
+
+app.get("/v1/reports/:cadence", async (context) => {
+  const cadence = z
+    .enum(["daily", "weekly", "monthly"])
+    .safeParse(context.req.param("cadence"));
+  if (!cadence.success) {
+    return context.json({ ok: false, error: "invalid_report_cadence" }, 400);
+  }
+  const report = await getGrowthReport(controlEnv(context), cadence.data);
+  return context.json(
+    { ok: true, data: growthReportSchema.parse(report) },
+    200,
+  );
+});
 
 app.post(
   "/v1/approvals/:id/decision",
   zValidator("json", approvalDecisionRequestSchema),
   async (context) => {
     const result = await decideApproval(
-      context.env ?? {},
+      controlEnv(context),
       context.req.param("id"),
       context.req.valid("json"),
     );
@@ -117,7 +252,7 @@ app.post(
   zValidator("json", gtmRunRequestSchema),
   async (context) => {
     const result = await launchGtmRun(
-      context.env ?? {},
+      controlEnv(context),
       context.req.valid("json"),
     );
     return context.json({ ok: true, data: result }, 202);
@@ -126,7 +261,39 @@ app.post(
 
 app.post("/v1/connectors/:id/authorize", async (context) => {
   const result = await authorizeConnector(
-    context.env ?? {},
+    controlEnv(context),
+    context.req.param("id"),
+  );
+  return context.json({ ok: true, data: result }, 200);
+});
+
+app.post(
+  "/v1/connectors/:id/configure",
+  zValidator("json", connectorConfigureRequestSchema),
+  async (context) => {
+    const role = context.get("tenant").role;
+    if (!["owner", "admin"].includes(role)) {
+      return context.json(
+        {
+          ok: false,
+          error: "connector_admin_required",
+          message: "Only workspace owners or admins can configure connectors.",
+        },
+        403,
+      );
+    }
+    const result = await configureConnector(
+      controlEnv(context),
+      context.req.param("id"),
+      context.req.valid("json"),
+    );
+    return context.json({ ok: true, data: result }, 200);
+  },
+);
+
+app.post("/v1/connectors/:id/health", async (context) => {
+  const result = await checkConnectorHealth(
+    controlEnv(context),
     context.req.param("id"),
   );
   return context.json({ ok: true, data: result }, 200);
@@ -249,7 +416,16 @@ app.post(
   async (context) => {
     const input = context.req.valid("json");
     const triage = draftOutreachReply(input);
-    const result = await ingestInboundReply(context.env ?? {}, input, triage);
+    const result = await ingestInboundReply(
+      {
+        ...controlEnv(context),
+        webhookSignatureValid: Boolean(
+          context.req.header("x-hytrax-signature"),
+        ),
+      },
+      input,
+      triage,
+    );
     return context.json({ ok: true, data: result }, 202);
   },
 );
@@ -278,11 +454,25 @@ app.post(
 );
 
 app.onError((error, context) => {
+  const requestId = context.req.header("cf-ray") || crypto.randomUUID();
   console.error(
-    JSON.stringify({ type: "request_error", message: error.message }),
+    JSON.stringify({
+      type: "request_error",
+      requestId,
+      errorType: error.name,
+      path: new URL(context.req.url).pathname,
+    }),
   );
   return context.json(
-    { ok: false, error: "request_failed", message: error.message },
+    {
+      ok: false,
+      error: "request_failed",
+      requestId,
+      message:
+        context.env?.ENVIRONMENT === "development"
+          ? error.message
+          : "Request could not be completed.",
+    },
     500,
   );
 });

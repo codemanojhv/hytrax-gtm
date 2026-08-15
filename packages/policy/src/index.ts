@@ -12,6 +12,14 @@ export function evaluateOutboundPolicy(
   if (!input.campaignApproved) reasonCodes.push("campaign_not_approved");
   if (!input.recipientCountryKnown)
     reasonCodes.push("recipient_country_unknown");
+  if (
+    input.recipientCountry &&
+    !["US", "IN", "USA", "INDIA", "UNITED STATES"].includes(
+      input.recipientCountry.trim().toUpperCase(),
+    )
+  ) {
+    reasonCodes.push("recipient_country_unsupported");
+  }
 
   const requiresConsent =
     input.channel === "sms" ||
@@ -23,10 +31,15 @@ export function evaluateOutboundPolicy(
     reasonCodes.push("email_not_verified");
   }
 
+  if (input.evidenceCount !== undefined && input.evidenceCount === 0) {
+    reasonCodes.push("personalization_uncited");
+  }
+
   const blocking = new Set([
     "recipient_suppressed",
     "sender_unverified",
     "campaign_not_approved",
+    "recipient_country_unsupported",
   ]);
   if (reasonCodes.some((code) => blocking.has(code))) {
     return {

@@ -99,6 +99,34 @@ async function fetchWithReaderFallback(
   return readerMarkdownToHtml(markdown);
 }
 
+async function fetchPublicWithValidatedRedirects(
+  url: string,
+  fetcher: typeof fetch,
+  maxRedirects = 5,
+): Promise<{ response: Response; fetchedUrl: string }> {
+  let currentUrl = url;
+  assertPublicUrl(currentUrl);
+  for (
+    let redirectCount = 0;
+    redirectCount <= maxRedirects;
+    redirectCount += 1
+  ) {
+    const response = await fetcher(currentUrl, {
+      headers: { "user-agent": "HytraxGTM/0.1 (+public-site-intelligence)" },
+      redirect: "manual",
+    });
+    if (![301, 302, 303, 307, 308].includes(response.status)) {
+      return { response, fetchedUrl: currentUrl };
+    }
+    const location = response.headers.get("location");
+    if (!location) return { response, fetchedUrl: currentUrl };
+    const nextUrl = new URL(location, currentUrl).toString();
+    assertPublicUrl(nextUrl);
+    currentUrl = nextUrl;
+  }
+  throw new Error("Too many redirects while reading public evidence");
+}
+
 function assertPublicUrl(value: string): void {
   const parsed = new URL(value);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -289,24 +317,22 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
   const graph = new StateGraph(SiteState)
     .addNode("fetchSite", async (state) => {
       assertPublicUrl(state.url);
-      const response = await fetcher(state.url, {
-        headers: { "user-agent": "HytraxGTM/0.1 (+https://hytrax.example)" },
-        redirect: "follow",
-      });
-      if (response.url) assertPublicUrl(response.url);
+      const fetched = await fetchPublicWithValidatedRedirects(
+        state.url,
+        fetcher,
+      );
+      const response = fetched.response;
       if (!response.ok) {
         const body = (await response.text()).slice(0, 20_000);
         if (response.status === 530) {
           try {
             const alternateUrl = withoutWww(state.url);
             if (alternateUrl) {
-              const alternateResponse = await fetcher(alternateUrl, {
-                headers: {
-                  "user-agent": "HytraxGTM/0.1 (+https://hytrax.example)",
-                },
-                redirect: "follow",
-              });
-              if (alternateResponse.url) assertPublicUrl(alternateResponse.url);
+              const alternate = await fetchPublicWithValidatedRedirects(
+                alternateUrl,
+                fetcher,
+              );
+              const alternateResponse = alternate.response;
               if (alternateResponse.ok) {
                 const alternateContentType =
                   alternateResponse.headers.get("content-type") ?? "";
@@ -316,7 +342,7 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
                 ) {
                   return {
                     html: (await alternateResponse.text()).slice(0, 5_000_000),
-                    fetchedUrl: alternateResponse.url || alternateUrl,
+                    fetchedUrl: alternate.fetchedUrl,
                   };
                 }
               }
@@ -347,7 +373,7 @@ export function createSiteIntelligenceGraph(fetcher: typeof fetch = fetch) {
       const html = (await response.text()).slice(0, 5_000_000);
       return {
         html,
-        fetchedUrl: response.url || state.url,
+        fetchedUrl: fetched.fetchedUrl,
       } satisfies Partial<SiteGraphState>;
     })
     .addNode("extract", async (state) => {

@@ -12,11 +12,19 @@ credentials and durable tenant storage out of the local request:
 5. The reply triage function classifies opt-outs, out-of-office replies, questions, and positive replies. An opt-out produces a suppression recommendation and no suggested reply.
 6. The approval-first control plane queues a GTM mission, pauses before a consequential connector action, records the human decision, and exposes runs, connectors, approvals, and audit activity in the command-center dashboard. The local store is intentionally in memory; `database/migrations/0002_control_plane.sql` is the durable production schema.
 
-This proves the contracts, graph execution, API boundary, and user-facing evidence review before provider credentials or durable cloud resources are introduced.
+This proves the contracts, graph execution, API boundary, D1-backed run
+records, tenant identity seam, approval snapshot, and user-facing evidence
+review before provider credentials or durable cloud resources are introduced.
 
 ## Production transition
 
-The synchronous graph becomes a Workflow-backed run. Graph checkpoints move to PostgreSQL through the LangGraph PostgresSaver. Crawl4AI and Agent Reach become separate research adapters. A policy decision is required before every outbound tool call. Replies and approvals resume the same graph thread rather than creating a new conversation state. The current Worker already exposes the site-intelligence Workflow binding; durable Postgres, queues, R2, and connector secrets are intentionally not provisioned until their account-level credentials and retention policy are approved.
+The synchronous graph becomes a Workflow-backed run. The current Worker uses
+D1 for the durable control-plane slice and Workflows for mission pause/resume;
+graph checkpoints, evidence retention, and high-volume queues move to
+PostgreSQL/Hyperdrive, R2, and Queue/Workflow infrastructure in the scale
+phase. Crawl4AI and Agent Reach remain separate research adapters. A policy
+decision is required before every outbound tool call. Replies and approvals
+resume the same graph thread rather than creating a new conversation state.
 
 ## Runtime map
 

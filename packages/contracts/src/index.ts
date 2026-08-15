@@ -155,10 +155,20 @@ export const connectorCapabilitySchema = z.enum([
 export const connectorStatusSchema = z.enum([
   "connected",
   "needs_auth",
+  "degraded",
   "disabled",
   "error",
   "planned",
 ]);
+
+export const connectorHealthSchema = z.object({
+  status: connectorStatusSchema,
+  checkedAt: z.string().datetime().nullable(),
+  capabilities: z.array(connectorCapabilitySchema),
+  message: z.string().min(1),
+  providerAccountRef: z.string().nullable().default(null),
+  rateLimitRemaining: z.number().int().min(0).nullable().default(null),
+});
 
 export const connectorSchema = z.object({
   id: z.string().min(1),
@@ -179,6 +189,21 @@ export const connectorSchema = z.object({
   providerLabel: z.string().min(1),
   lastSyncAt: z.string().datetime().nullable(),
   healthMessage: z.string().min(1),
+  health: connectorHealthSchema.optional(),
+});
+
+export const connectorConfigureRequestSchema = z.object({
+  providerAccountRef: z.string().trim().min(1).max(240).optional(),
+  secretRef: z
+    .string()
+    .trim()
+    .min(3)
+    .max(240)
+    .refine(
+      (value) => !/^(sk-|rk_live_|AIza|ya29\.|ghp_|xoxb-|xoxp-)/i.test(value),
+      "Provide a secret-manager reference, not a raw API key or OAuth token.",
+    ),
+  capabilities: z.array(connectorCapabilitySchema).max(10).default([]),
 });
 
 export const approvalKindSchema = z.enum([
@@ -239,6 +264,35 @@ export const approvalRequestSchema = z.object({
       plannedActions: z.array(z.string().min(1)).max(12),
       blockedActions: z.array(z.string().min(1)).max(12),
       discoveryProvider: z.string().min(1),
+      snapshotHash: z.string().min(1).optional(),
+      messageCount: z.number().int().min(0).optional(),
+      exactMessages: z
+        .array(
+          z.object({
+            messageId: z.string().min(1),
+            companyName: z.string().min(1),
+            recipientName: z.string().nullable(),
+            recipientEmail: z.string().email(),
+            fitScore: z.number().min(0).max(100),
+            evidenceIds: z.array(z.string().min(1)).max(20),
+            subject: z.string().min(1),
+            body: z.string().min(1),
+            followUps: z
+              .array(
+                z.object({
+                  step: z.number().int().min(1).max(5),
+                  delayDays: z.number().int().min(1).max(30),
+                  subject: z.string().min(1),
+                  body: z.string().min(1),
+                }),
+              )
+              .max(5),
+            policyResult: policyDecisionSchema.shape.result,
+            policyReasonCodes: z.array(z.string()),
+          }),
+        )
+        .max(100)
+        .optional(),
     })
     .optional(),
 });
@@ -252,6 +306,12 @@ export const gtmRunRequestSchema = z.object({
   targetUrl: httpUrlSchema,
   name: z.string().trim().min(1).max(120).optional(),
   goal: z.string().trim().min(1).max(500).optional(),
+  regions: z
+    .array(z.string().trim().min(2).max(80))
+    .max(10)
+    .default(["US", "IN"]),
+  targetCount: z.number().int().min(1).max(10_000).default(50),
+  channels: z.array(z.literal("email")).min(1).max(1).default(["email"]),
 });
 
 export const gtmRunStatusSchema = z.enum([
@@ -319,10 +379,84 @@ export const dashboardSnapshotSchema = z.object({
   generatedAt: z.string().datetime(),
 });
 
+export const readinessCheckSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  status: z.enum(["ready", "needs_setup", "blocked", "degraded"]),
+  detail: z.string().min(1),
+  action: z.string().nullable().default(null),
+});
+
+export const readinessSnapshotSchema = z.object({
+  workspaceId: z.string().min(1),
+  status: z.enum(["ready", "needs_setup", "blocked", "degraded"]),
+  checks: z.array(readinessCheckSchema),
+  checkedAt: z.string().datetime(),
+});
+
+export const leadSummarySchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  companyName: z.string().min(1),
+  companyUrl: httpUrlSchema,
+  fitScore: z.number().min(0).max(100),
+  fitReasons: z.array(z.string()),
+  contactCount: z.number().int().min(0),
+  verifiedContactCount: z.number().int().min(0),
+  evidenceCount: z.number().int().min(0),
+  status: z.enum([
+    "researched",
+    "qualified",
+    "needs_review",
+    "verified",
+    "approved",
+    "contacted",
+    "replied",
+    "suppressed",
+    "excluded",
+  ]),
+  updatedAt: z.string().datetime(),
+});
+
+export const missionEventSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  actor: z.enum(["agent", "human", "connector", "system"]),
+  kind: z.string().min(1),
+  title: z.string().min(1),
+  detail: z.string().min(1),
+  status: z.enum(["info", "success", "warning", "blocked"]),
+  createdAt: z.string().datetime(),
+});
+
+export const reportMetricSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  value: z.number(),
+  displayValue: z.string().min(1),
+  detail: z.string().min(1),
+  tone: z.enum(["lime", "blue", "amber", "rose"]),
+});
+
+export const growthReportSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  cadence: z.enum(["daily", "weekly", "monthly"]),
+  periodStart: z.string().datetime(),
+  periodEnd: z.string().datetime(),
+  headline: z.string().min(1),
+  metrics: z.array(reportMetricSchema),
+  wins: z.array(z.string()).max(12),
+  blockers: z.array(z.string()).max(12),
+  recommendations: z.array(z.string()).max(12),
+  generatedAt: z.string().datetime(),
+});
+
 export const outreachRecipientSchema = z.object({
   firstName: z.string().trim().min(1).max(80).optional(),
   companyName: z.string().trim().min(1).max(160),
   email: z.string().email(),
+  country: z.string().trim().min(2).max(80).optional(),
   contactStatus: contactPointSchema.shape.status.default("unverified"),
   recipientCountryKnown: z.boolean().default(false),
   consent: z.boolean().default(false),
@@ -389,6 +523,9 @@ export const outreachReplyDraftSchema = z.object({
 
 export type IntelligenceRequest = z.infer<typeof intelligenceRequestSchema>;
 export type EvidenceRef = z.infer<typeof evidenceRefSchema>;
+export type ConnectorConfigureRequest = z.infer<
+  typeof connectorConfigureRequestSchema
+>;
 export type SiteIntelligence = z.infer<typeof siteIntelligenceSchema>;
 export type IcpDefinition = z.infer<typeof icpDefinitionSchema>;
 export type AutonomousGtmPlan = z.infer<typeof autonomousGtmPlanSchema>;
@@ -405,6 +542,7 @@ export type ReachEvidence = z.infer<typeof reachEvidenceSchema>;
 export type AutonomyMode = z.infer<typeof autonomyModeSchema>;
 export type ConnectorCapability = z.infer<typeof connectorCapabilitySchema>;
 export type ConnectorStatus = z.infer<typeof connectorStatusSchema>;
+export type ConnectorHealth = z.infer<typeof connectorHealthSchema>;
 export type Connector = z.infer<typeof connectorSchema>;
 export type ApprovalKind = z.infer<typeof approvalKindSchema>;
 export type ApprovalRisk = z.infer<typeof approvalRiskSchema>;
@@ -419,6 +557,12 @@ export type GtmRunRequest = z.infer<typeof gtmRunRequestSchema>;
 export type ActivityEvent = z.infer<typeof activityEventSchema>;
 export type DashboardMetric = z.infer<typeof dashboardMetricSchema>;
 export type DashboardSnapshot = z.infer<typeof dashboardSnapshotSchema>;
+export type ReadinessCheck = z.infer<typeof readinessCheckSchema>;
+export type ReadinessSnapshot = z.infer<typeof readinessSnapshotSchema>;
+export type LeadSummary = z.infer<typeof leadSummarySchema>;
+export type MissionEvent = z.infer<typeof missionEventSchema>;
+export type ReportMetric = z.infer<typeof reportMetricSchema>;
+export type GrowthReport = z.infer<typeof growthReportSchema>;
 export type OutreachDraftRequest = z.infer<typeof outreachDraftRequestSchema>;
 export type OutreachDraft = z.infer<typeof outreachDraftSchema>;
 export type OutreachReplyRequest = z.infer<typeof outreachReplyRequestSchema>;
@@ -430,6 +574,8 @@ export type CampaignPolicyInput = {
   campaignApproved: boolean;
   consent?: boolean;
   recipientCountryKnown: boolean;
+  recipientCountry?: string;
   senderVerified: boolean;
   suppressed: boolean;
+  evidenceCount?: number;
 };

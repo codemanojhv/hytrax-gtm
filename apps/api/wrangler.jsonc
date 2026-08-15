@@ -5,6 +5,10 @@
   "compatibility_date": "2026-08-10",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
+    "ENVIRONMENT": "development",
+    "DEV_WORKSPACE_ID": "demo-workspace",
+    "DEV_WORKSPACE_NAME": "Hytrax GTM / Rehai",
+    "DEV_USER_ID": "local-operator",
     "ALLOWED_ORIGIN": "https://hytrax-gtm-web-dev.pages.dev,http://localhost:3000,http://127.0.0.1:3000",
   },
   "observability": {
